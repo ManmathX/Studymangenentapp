@@ -46,12 +46,13 @@ export const useAuthStore = create((set, get) => ({
       ({ user } = await authApi.me());
     } catch (caught) {
       const error = toApiError(caught);
-      if (!error.isNetworkError) {
+      if (!error.isTransient) {
         await tokenStorage.clear();
         set({ status: 'signedOut' });
         return;
       }
-      // No connection: the plan is on this phone, so open it for the account signed in last.
+      // No connection, or the server is busy or down: the plan is on this phone, so open it
+      // for the account signed in last.
       user = await tokenStorage.getAccount();
       if (!user) {
         set({ status: 'signedOut' });

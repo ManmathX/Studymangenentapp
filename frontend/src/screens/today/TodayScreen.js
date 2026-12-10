@@ -211,11 +211,16 @@ function TodayPlan({ data, navigation }) {
 /** The slot a task is in: Homework, Self study, Test prep or Night revision. */
 const slotOf = (slots, start) => (start === null ? null : (slots ?? []).find((slot) => start >= slot.start && start < slot.end) ?? null);
 
-/** The slot that starts with the task at `index` (it differs from the task before's), or null. */
+/**
+ * The slot that starts with the task at `index` (it differs from the task before's), or null.
+ * Back-to-back slots of the same kind read as one; a later one of the same kind (test prep
+ * again after dinner) gets its own header, so its times are not shown under the first one's.
+ */
 function slotStartingAt(slots, tasks, index) {
   const slot = slotOf(slots, tasks[index].start);
   const before = index ? slotOf(slots, tasks[index - 1].start) : null;
-  return slot && slot !== before && !(before && before.kind === slot.kind && before.label === slot.label) ? slot : null;
+  const continues = before && before.kind === slot?.kind && before.label === slot?.label && before.end === slot?.start;
+  return slot && slot !== before && !continues ? slot : null;
 }
 
 /** A thin header naming the slot the next tasks are in. */

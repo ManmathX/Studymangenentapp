@@ -66,6 +66,21 @@ describe('api client', () => {
     await expect(tokenStorage.getRefreshToken()).resolves.toBeNull();
   });
 
+  it.each([
+    [429, 'RATE_LIMITED'],
+    [503, 'SERVICE_UNAVAILABLE'],
+  ])('keeps the student signed in when refreshing answers %i', async (status, code) => {
+    const onExpired = jest.fn();
+    setSessionExpiredHandler(onExpired);
+    await tokenStorage.saveTokens({ accessToken: 'old', refreshToken: 'refresh-1' });
+    apiMock.onGet('/a').reply(...expired);
+    rootMock.onPost(`${API_BASE_URL}/auth/refresh`).reply(status, { success: false, error: { code, message: 'Try again later' } });
+
+    await expect(api.get('/a')).rejects.toMatchObject({ status, isTransient: true });
+    expect(onExpired).not.toHaveBeenCalled();
+    await expect(tokenStorage.getRefreshToken()).resolves.toBe('refresh-1');
+  });
+
   it('does not treat a wrong re-entered password as a lost session', async () => {
     const onExpired = jest.fn();
     setSessionExpiredHandler(onExpired);

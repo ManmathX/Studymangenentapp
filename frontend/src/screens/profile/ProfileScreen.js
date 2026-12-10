@@ -73,7 +73,7 @@ function ProfileCard({ data }) {
         <View style={[styles.stats, { borderTopColor: colors.separator }]}>
           <Stat value={String(data.preview.streak)} label="day streak" />
           <Stat value={hours(data.preview.weekMins)} unit="h" label="this week" />
-          <Stat value={`${data.preview.taughtPercent ?? data.preview.coveragePercent}%`} label="syllabus taught" />
+          <Stat value={`${data.preview.coveragePercent}%`} label="syllabus covered" />
         </View>
       ) : null}
     </Card>

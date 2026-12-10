@@ -1,6 +1,6 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useEffect, useId, useState } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../components/ui/Icon';
@@ -18,9 +18,17 @@ import { SectionPage } from './SectionPage';
 
 const FONT_SIZE = 24;
 const FONT_WEIGHT = 'bold';
+/** SVG text does not inherit the app's font; without this the web draws titles in a serif. */
+const FONT_FAMILY = Platform.OS === 'web' ? "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" : undefined;
+/**
+ * The dark theme's hero colours are deep, for white text on cards. As text on the black
+ * background they are too dim, so titles use lighter shades of the same purples (over 6:1).
+ */
+const DARK_TITLE_COLORS = ['#8B7CFF', '#A78BFA', '#E879F9'];
 
 function GradientTitle({ title }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
+  const stops = scheme === 'dark' ? DARK_TITLE_COLORS : colors.hero;
   const rawId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const id = `hg${rawId}`;
   const approxWidth = title.length * FONT_SIZE * 0.62;
@@ -29,8 +37,8 @@ function GradientTitle({ title }) {
       <Svg width={approxWidth} height={FONT_SIZE + 8}>
         <Defs>
           <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-            {colors.hero.map((color, i) => (
-              <Stop key={color} offset={i / (colors.hero.length - 1)} stopColor={color} />
+            {stops.map((color, i) => (
+              <Stop key={color} offset={i / (stops.length - 1)} stopColor={color} />
             ))}
           </LinearGradient>
         </Defs>
@@ -38,6 +46,7 @@ function GradientTitle({ title }) {
           fill={`url(#${id})`}
           fontSize={FONT_SIZE}
           fontWeight={FONT_WEIGHT}
+          fontFamily={FONT_FAMILY}
           x={0}
           y={FONT_SIZE}
         >

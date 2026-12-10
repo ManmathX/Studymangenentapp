@@ -15,6 +15,14 @@ export class ApiError extends Error {
     return this.status === 0;
   }
 
+  /**
+   * A failure that says nothing about the login: no connection, a timeout, rate limiting or a
+   * server error. It must never sign the student out; trying again later can succeed.
+   */
+  get isTransient() {
+    return this.isNetworkError || this.status === 408 || this.status === 429 || this.status >= 500;
+  }
+
   /** Field-level messages keyed by the last path segment, for forms. */
   fieldErrors() {
     return Object.fromEntries(this.details.map((detail) => [detail.path.split('.').pop(), detail.message]));

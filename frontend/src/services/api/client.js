@@ -61,7 +61,7 @@ http.interceptors.response.use(
         return http(original);
       } catch (refreshError) {
         const apiError = toApiError(refreshError);
-        if (!apiError.isNetworkError) {
+        if (!apiError.isTransient) {
           await tokenStorage.clear();
           onSessionExpired();
         }
