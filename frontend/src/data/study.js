@@ -12,6 +12,7 @@ import {
   priority,
   proposeDays,
   readiness,
+  REVISION_SESSION_MINS,
   stepsFor,
   tuitionsOn,
 } from './core/engine';
@@ -33,6 +34,7 @@ import {
   requireChapter,
   requireTask,
   slippedTasks,
+  startFromNow,
   studentDay,
   tasksInRange,
 } from './queries';
@@ -95,7 +97,7 @@ export function planForExam(draft, exam, ctx) {
     chapters: draft.chapters,
     profile: ctx.profile,
     // School homework has its own daily slot, so only study work competes for Test prep time.
-    load: new DayLoad(tasksInRange(draft, ctx.today, exam.date), { exams: draft.exams, counts: isStudyWork }),
+    load: new DayLoad(tasksInRange(draft, ctx.today, exam.date), { exams: draft.exams, counts: isStudyWork, now: ctx.now }),
     today: ctx.today,
     start: ctx.start,
     skipChapterKeys,
@@ -242,7 +244,7 @@ export function planPapers(draft, papers, ctx) {
       chapters: draft.chapters,
       profile,
       // School homework has its own daily slot, so only study work competes for Test prep time.
-      load: new DayLoad(tasksInRange(draft, today, lastPaper), { exams: draft.exams, counts: isStudyWork }),
+      load: new DayLoad(tasksInRange(draft, today, lastPaper), { exams: draft.exams, counts: isStudyWork, now: ctx.now }),
       today,
       start: ctx.start,
       prepFrom: group[0].prepFrom,
@@ -410,7 +412,7 @@ export function needsDailyPlan(data, ctx) {
 export function topUpDailyPlan(draft, ctx) {
   const days = dailyPlanDays(draft, ctx);
   if (!days.length) return summarize([]);
-  const load = new DayLoad(tasksInRange(draft, days[0].date, days.at(-1).date), { exams: draft.exams });
+  const load = new DayLoad(tasksInRange(draft, days[0].date, days.at(-1).date), { exams: draft.exams, now: ctx.now });
   const blocks = planDailyStudy({ profile: ctx.profile, chapters: draft.chapters, tasks: draft.tasks, load, days });
   insertTasks(draft, blocks.map((block) => ({ ...block, source: 'app', status: 'accepted' })));
   // Remember what each day got; days more than two weeks old are forgotten.
@@ -450,7 +452,7 @@ function suggestForStudent(draft, ctx) {
     profile: ctx.profile,
     today: ctx.today,
     start: ctx.start,
-    load: new DayLoad(liveTasks, { exams: draft.exams }),
+    load: new DayLoad(liveTasks, { exams: draft.exams, now: ctx.now }),
     homework: openHomework(draft),
     exams: examsFrom(draft, ctx.today),
     chapters: draft.chapters,
@@ -673,12 +675,12 @@ export function setChapterStatus(key, status) {
 /** Study steps for a chapter with proposed days before its next test. */
 export function scheduleProposal(key) {
   const data = read();
-  const { profile, today, start } = studentDay(data);
+  const { profile, today, start, now } = studentDay(data);
   const chapter = requireChapter(data, key);
   const liveTasks = liveTasksFrom(data, today);
   const steps = stepsFor(chapter);
   const { exam, deadline } = chapterDeadline(key, examsFrom(data, today), today);
-  const days = proposeDays(new DayLoad(liveTasks, { exams: data.exams }), profile, steps.map((step) => step.mins), deadline, today, start);
+  const days = proposeDays(new DayLoad(liveTasks, { exams: data.exams, now }), profile, steps.map((step) => step.mins), deadline, today, start);
   return {
     chapter: chapterDto(chapter),
     exam: exam ? { id: exam.id, name: exam.name, date: exam.date } : null,
@@ -729,7 +731,7 @@ export function scheduleChapter(key, selections) {
   });
 }
 
-/** Adds today's 15-minute spaced revision and advances the chapter's revision count. */
+/** Adds today's 10-minute spaced revision and advances the chapter's revision count. */
 export function addRevision(key) {
   return write((draft) => {
     const { today } = studentDay(draft);
@@ -742,7 +744,7 @@ export function addRevision(key) {
         subject: chapter.subject,
         title: `${chapter.name}: ${interval}-day revision`,
         kind: 'revision',
-        mins: 15,
+        mins: REVISION_SESSION_MINS,
         chapterKey: key,
         deadline: today,
         source: 'app',
@@ -787,7 +789,11 @@ export function updateTask(id, patch) {
     // Editing a suggested block makes it the student's own.
     if (title !== undefined || mins !== undefined || patch.date !== undefined) task.status = task.status === 'skipped' ? task.status : 'accepted';
     if (task.done && task.status === 'suggested') task.status = 'accepted';
-    if (patch.date !== undefined) task.date = patch.date;
+    // A task moved to today starts from now; one moved to another day keeps no such limit.
+    if (patch.date !== undefined && patch.date !== task.date) {
+      task.date = patch.date;
+      startFromNow(task);
+    }
 
     let homework = null;
     let chapter = null;
@@ -842,15 +848,15 @@ export const skipTask = (id) => setTaskStatus(id, 'skipped');
 /** Moves a suggestion to the roomiest other day before its deadline and accepts it. */
 export function swapTask(id) {
   return write((draft) => {
-    const { profile, today } = studentDay(draft);
+    const { profile, today, now } = studentDay(draft);
     const task = requireTask(draft, id);
-    const load = new DayLoad(tasksInRange(draft, today, addDays(today, LOAD_WINDOW_DAYS)), { exams: draft.exams });
+    const load = new DayLoad(tasksInRange(draft, today, addDays(today, LOAD_WINDOW_DAYS)), { exams: draft.exams, now });
     const latest = task.deadline > task.date ? task.deadline : addDays(task.date, 4);
     const date =
       bestDay(load, profile, task.mins, maxDate(addDays(task.date, 1), today), latest, task.date, task) ??
       bestDay(load, profile, task.mins, today, addDays(task.date, 4), task.date, task);
     if (!date) throw unprocessable('No other day before the deadline has room', 'NO_ROOM');
-    Object.assign(task, { date, status: 'accepted' });
+    startFromNow(Object.assign(task, { date, status: 'accepted' }), now);
     return copy(task);
   });
 }
@@ -858,12 +864,13 @@ export function swapTask(id) {
 /** Moves a task to the nearby day with the most free time. */
 export function moveTaskToBestDay(id) {
   return write((draft) => {
-    const { profile, today } = studentDay(draft);
+    const { profile, today, now } = studentDay(draft);
     const task = requireTask(draft, id);
-    const load = new DayLoad(tasksInRange(draft, today, addDays(today, LOAD_WINDOW_DAYS)), { exams: draft.exams });
+    const load = new DayLoad(tasksInRange(draft, today, addDays(today, LOAD_WINDOW_DAYS)), { exams: draft.exams, now });
     const date = bestDay(load, profile, task.mins, today, addDays(maxDate(task.date, today), 5), task.date, task);
     if (!date) throw unprocessable('No nearby day has room', 'NO_ROOM');
     task.date = date;
+    startFromNow(task, now);
     return copy(task);
   });
 }
@@ -880,7 +887,7 @@ export function needsMoveSuggestions(data, today) {
 export function refreshMissedTasks(draft, ctx) {
   const slipped = slippedTasks(draft, addDays(ctx.today, -MISSED_LOOKBACK_DAYS), ctx.today);
   if (!slipped.length) return;
-  const load = new DayLoad(tasksInRange(draft, ctx.today, addDays(ctx.today, 7)), { exams: draft.exams });
+  const load = new DayLoad(tasksInRange(draft, ctx.today, addDays(ctx.today, 7)), { exams: draft.exams, now: ctx.now });
   for (const task of slipped) {
     const date = bestDay(load, ctx.profile, task.mins, ctx.start, addDays(ctx.start, 5), null, task) ?? ctx.start;
     load.add({ ...task, date, status: 'suggested', order: undefined });
@@ -922,7 +929,7 @@ function acceptInDraft(draft, suggestion, date) {
   const target = date ?? suggestion.date;
   if (suggestion.kind === 'move' && suggestion.taskId) {
     const task = draft.tasks.find((item) => item.id === suggestion.taskId);
-    if (task) Object.assign(task, { date: target, status: 'accepted' });
+    if (task) startFromNow(Object.assign(task, { date: target, status: 'accepted' }));
   } else {
     insertTasks(draft, [
       {
@@ -974,10 +981,10 @@ export function skipSuggestion(id) {
 /** Accepts the suggestion on the roomiest of the following six days instead. */
 export function swapSuggestion(id) {
   return write((draft) => {
-    const { profile, today } = studentDay(draft);
+    const { profile, today, now } = studentDay(draft);
     const suggestion = requireOpen(draft, id);
     const from = maxDate(addDays(suggestion.date, 1), today);
-    const load = new DayLoad(tasksInRange(draft, from, addDays(from, 6)), { exams: draft.exams });
+    const load = new DayLoad(tasksInRange(draft, from, addDays(from, 6)), { exams: draft.exams, now });
     const asTask = { kind: suggestion.kind === 'move' ? 'revision' : suggestion.kind, examId: null };
     const date = bestDay(load, profile, suggestion.mins, from, addDays(suggestion.date, 6), null, asTask) ?? from;
     return acceptInDraft(draft, suggestion, date);

@@ -3,8 +3,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
 import { Card } from '../../components/ui/Layout';
-import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { profileActions } from '../../services/actions';
 import { useAuthStore } from '../../store/authStore';
 import { useOnboardingStore } from '../../store/onboardingStore';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -29,13 +27,9 @@ export function WelcomeStep({ navigation }) {
     if (checked.name) update({ name: checked.name });
     return checked.name;
   };
-  const demo = useAsyncAction(async () => {
-    const confirmed = confirmName();
-    if (confirmed) await profileActions.loadDemo(confirmed);
-  });
-
   return (
     <StepLayout
+      noHeader
       title={`Hi ${name.trim() || 'there'}.\nLet’s build your plan.`}
       lead="Answer a few quick questions and your plan is ready. You can change anything later."
       footer={
@@ -49,7 +43,6 @@ export function WelcomeStep({ navigation }) {
             }}
             testID="onboarding-start"
           />
-          <Button title="Just look around (demo student)" variant="ghost" onPress={demo.execute} loading={demo.pending} testID="onboarding-demo" />
           <Button title="Sign out" variant="ghost" size="sm" onPress={logout} />
         </>
       }

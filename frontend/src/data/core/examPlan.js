@@ -1,6 +1,6 @@
 import { addDays, diffDays, eachDay } from './dates';
 import { dayFrame } from './dayFrame';
-import { priority, reservedMins } from './engine';
+import { priority, REVISION_SESSION_MINS, reservedMins, STUDY_SESSION_MINS } from './engine';
 import { shortDate } from './shortDate';
 import { EXAM_PREP_DAYS } from './types';
 
@@ -28,24 +28,24 @@ export function examStepsFor(chapter) {
   switch (chapter.status) {
     case 'not':
       return [
-        { kind: 'study', mins: 45, title: 'Self study: read the chapter and make notes' },
-        { kind: 'homework', mins: 40, title: `Homework: ${exercises}` },
-        { kind: 'revision', mins: 20, title: 'Revision: notes and key points' },
+        { kind: 'study', mins: STUDY_SESSION_MINS, title: 'Self study: read the chapter and make notes' },
+        { kind: 'homework', mins: STUDY_SESSION_MINS, title: `Homework: ${exercises}` },
+        { kind: 'revision', mins: REVISION_SESSION_MINS, title: 'Revision: notes and key points' },
       ];
     case 'learning':
       return [
-        { kind: 'homework', mins: 40, title: `Homework: ${exercises}` },
-        { kind: 'revision', mins: 20, title: 'Revision: notes and key points' },
+        { kind: 'homework', mins: STUDY_SESSION_MINS, title: `Homework: ${exercises}` },
+        { kind: 'revision', mins: REVISION_SESSION_MINS, title: 'Revision: notes and key points' },
       ];
     case 'practiced':
-      return [{ kind: 'revision', mins: 20, title: 'Revision: notes and key points' }];
+      return [{ kind: 'revision', mins: REVISION_SESSION_MINS, title: 'Revision: notes and key points' }];
     case 'revised':
       return [
-        { kind: 'homework', mins: 30, title: 'Homework: practice questions' },
-        { kind: 'revision', mins: 20, title: 'Revision: key points' },
+        { kind: 'homework', mins: STUDY_SESSION_MINS, title: 'Homework: practice questions' },
+        { kind: 'revision', mins: REVISION_SESSION_MINS, title: 'Revision: key points' },
       ];
     default:
-      return [{ kind: 'revision', mins: 15, title: 'Revision: quick recap' }];
+      return [{ kind: 'revision', mins: REVISION_SESSION_MINS, title: 'Revision: quick recap' }];
   }
 }
 
@@ -62,8 +62,8 @@ export function pickPrepDay(load, profile, slot, from, deadline) {
 }
 
 /**
- * Plans self study, homework and revision slots for every chapter of a test, plus a whole-test
- * revision the day before. Chapters that need the most work go first; each chapter's self study
+ * Plans self study, homework and revision slots for every chapter of a test, plus whole-test
+ * revision sessions the day before. Chapters that need the most work go first; each chapter's self study
  * and homework are spread over the first half of the preparation days and its revision over the
  * second half. Mutates `load` so each slot sees the ones before it.
  *
@@ -87,11 +87,11 @@ export function planExamSlots({ exam, chapters, profile, load, today, start, ski
 
   const blocks = [];
   let unplaced = 0;
-  const place = (slot, from) => {
+  const place = (slot, from, { count = true } = {}) => {
     const planned = { ...slot, deadline, why, examId: exam.id };
     const date = pickPrepDay(load, profile, planned, from, deadline);
     if (!date) {
-      unplaced += 1;
+      if (count) unplaced += 1;
       return null;
     }
     load.add({ ...planned, date, status: 'accepted' });
@@ -115,17 +115,22 @@ export function planExamSlots({ exam, chapters, profile, load, today, start, ski
   });
 
   if (exam.chapterKeys.length) {
-    place(
-      {
+    // The day before: 10-minute sessions over the whole test, about 15 minutes a chapter (30 to 60 in all).
+    const parts = Math.min(6, Math.max(3, Math.ceil(exam.chapterKeys.length * 1.5)));
+    let placedParts = 0;
+    for (let part = 1; part <= parts; part += 1) {
+      const session = {
         subject: exam.subject,
-        title: `Revision: all chapters for ${exam.name}`,
+        title: `Revision: all chapters for ${exam.name} (part ${part})`,
         kind: 'revision',
-        mins: Math.min(60, Math.max(30, 15 * exam.chapterKeys.length)),
+        mins: REVISION_SESSION_MINS,
         chapterKey: null,
         score: priority(daysLeft, exam.weight, 2),
-      },
-      deadline,
-    );
+      };
+      if (!place(session, deadline, { count: false })) break;
+      placedParts += 1;
+    }
+    if (!placedParts) unplaced += 1;
   }
   return { blocks, reason: null, unplaced };
 }

@@ -22,12 +22,18 @@ export {
   tuitionsOn,
 } from './dayFrame';
 
-/** A short break after each study task, and a longer one after about 90 minutes of study in a row. */
-export const SHORT_BREAK_MINS = 10;
+/**
+ * Study goes in focused sessions: 25 minutes of study (self study, exercises, practice) or 10
+ * of revision, each followed by a 5-minute rest. After about 90 minutes of study in a row (four
+ * study sessions) the rest is a longer one.
+ */
+export const STUDY_SESSION_MINS = 25;
+export const REVISION_SESSION_MINS = 10;
+/** Minutes of a session of this kind of work: revision is short, everything else a full study session. */
+export const sessionMins = (kind) => (kind === 'revision' ? REVISION_SESSION_MINS : STUDY_SESSION_MINS);
+export const SHORT_BREAK_MINS = 5;
 export const LONG_BREAK_MINS = 20;
 export const LONG_BREAK_AFTER_MINS = 90;
-/** New work is planned from tomorrow once it is this close to the student's stop time. */
-const EVENING_CUTOFF_BEFORE_END = 3 * 60;
 
 /* ---------- Daily limits and load ---------- */
 
@@ -39,6 +45,7 @@ const TRIAL_ORDER = 1e12;
  * count. Pass the student's `exams` so exam days and study leave are known (each day's frame
  * is worked out once), and `counts` to leave some tasks out of the minutes (for example
  * school homework, which has its own slot) while still keeping them on the day's timeline.
+ * Planners pass `now` (`{ date, minute }`): on that day, new work only goes in the time still ahead.
  */
 export class DayLoad {
   accepted = new Map();
@@ -46,17 +53,24 @@ export class DayLoad {
   frames = new WeakMap();
   tasksByDate = new Map();
   trials = 0;
-  constructor(tasks = [], { exams = [], counts = () => true } = {}) {
+  constructor(tasks = [], { exams = [], counts = () => true, now = null } = {}) {
     this.exams = exams;
     this.counts = counts;
+    this.now = now;
     for (const task of tasks) this.add(task);
+  }
+  /** The minute of `date` before which new work can't start: now, when `date` is today; else null. */
+  startsFrom(date) {
+    return this.now?.date === date ? this.now.minute : null;
   }
   add(task) {
     if (task.status === 'skipped') return;
     // Entries with a kind are real tasks (or planned ones) and take time on the timeline.
     if (task.kind) {
       const list = this.tasksByDate.get(task.date) ?? [];
-      list.push(task.order === undefined ? { ...task, order: TRIAL_ORDER + (this.trials += 1) } : task);
+      // Work being planned now (no order yet) on today will be saved to start from now, so it is laid out that way here too.
+      const from = task.order === undefined && !task.notBefore ? this.startsFrom(task.date) : null;
+      list.push(task.order === undefined ? { ...task, order: TRIAL_ORDER + (this.trials += 1), ...(from === null ? {} : { notBefore: { date: task.date, minute: from } }) } : task);
       this.tasksByDate.set(task.date, list);
     }
     if (!this.counts(task)) return;
@@ -80,9 +94,14 @@ export class DayLoad {
   limit(profile, date) {
     return this.frame(profile, date).limit;
   }
-  /** Minutes still free on a day: never more than its limit or the time it really has. */
+  /** Minutes still free on a day: never more than its limit or the time it really has (today: from now on). */
   room(profile, date) {
-    return this.frame(profile, date).capacity - this.planned(date, true);
+    const frame = this.frame(profile, date);
+    const room = frame.capacity - this.planned(date, true);
+    const from = this.startsFrom(date);
+    if (from === null) return room;
+    const ahead = frame.gaps.reduce((sum, gap) => sum + Math.max(0, gap.end - Math.max(gap.start, from)), 0);
+    return Math.min(room, ahead);
   }
   isOverloaded(profile, date) {
     return this.planned(date) > this.limit(profile, date);
@@ -94,7 +113,8 @@ export class DayLoad {
    * night revision in the night slot, and so on, so planned days keep their shape.
    */
   fits(profile, date, task) {
-    const trial = { status: 'accepted', score: 0, examId: null, ...task, id: '__trial', date, order: TRIAL_ORDER * 2 };
+    const from = this.startsFrom(date);
+    const trial = { status: 'accepted', score: 0, examId: null, ...task, id: '__trial', date, order: TRIAL_ORDER * 2, ...(from === null ? {} : { notBefore: { date, minute: from } }) };
     const frame = this.frame(profile, date);
     const slots = routineSlots(profile, date, this.exams, frame);
     const { overflow } = placeTasks(frame, slots, sortDayTasks([...(this.tasksByDate.get(date) ?? []), trial]), false, trial);
@@ -120,10 +140,13 @@ export function firstDay(load, profile, mins, from, to, task = null) {
   for (const date of eachDay(from, to)) if (load.room(profile, date) >= mins && (!task || load.fits(profile, date, { ...task, mins }))) return date;
   return null;
 }
-/** Today, or tomorrow once it is within three hours of the student's stop time (19:00 by default). */
+/**
+ * The first day new work is planned on: today, until the student's sleep time (22:00 by default),
+ * then tomorrow. On today it only goes in the time still ahead (see DayLoad's `now`).
+ */
 export function startDay(local, profile) {
-  const cutoffHour = Math.floor((studyEndOf(profile) - EVENING_CUTOFF_BEFORE_END) / 60);
-  return local.hour < cutoffHour ? local.date : addDays(local.date, 1);
+  const minute = local.minute ?? local.hour * 60;
+  return minute < studyEndOf(profile) ? local.date : addDays(local.date, 1);
 }
 /** Priority = urgency × grade weight × difficulty, rounded to one decimal. */
 export function priority(daysLeft, weight, difficulty) {
@@ -235,8 +258,8 @@ export function homeworkMinsFor(profile, free) {
 
 /* ---------- Night revision ---------- */
 
-/** Minutes of night revision for each thing the day covered. */
-export const NIGHT_REVISION_MINS = { school: 15, tuition: 10, study: 10 };
+/** Minutes of night revision for each thing the day covered: one revision session each. */
+export const NIGHT_REVISION_MINS = { school: REVISION_SESSION_MINS, tuition: REVISION_SESSION_MINS, study: REVISION_SESSION_MINS };
 
 /**
  * What the night revision covers, every night just before the stop time: what school taught
@@ -272,7 +295,9 @@ function editedRange(frame, busy, start, mins) {
 function nightRange(frame) {
   const edit = frame.edits?.night;
   if (edit?.removed) return null;
-  const mins = nightRevisionItems(frame).reduce((sum, item) => sum + item.mins, 0);
+  // Its parts, with a short rest between each.
+  const items = nightRevisionItems(frame);
+  const mins = items.reduce((sum, item) => sum + item.mins, 0) + SHORT_BREAK_MINS * Math.max(0, items.length - 1);
   // Moved, it keeps its length: what the day covered decides how long night revision is.
   if (Number.isInteger(edit?.start)) {
     const moved = editedRange(frame, frame.blocks, edit.start, mins);
@@ -399,7 +424,7 @@ function earliestFit(free, from, mins, bound = Infinity) {
 /**
  * Lays out a day: the fixed blocks (exam paper, school, tuition, timed habits, meals), the
  * day's slots, and each task in its slot. A task first goes in its own slots in time order,
- * with a 10-minute break after the one before; if they are full it takes the earliest free
+ * with a 5-minute rest after the one before; if they are full it takes the earliest free
  * time after its slot, then any free time that day, without the break. It never overlaps a
  * fixed block or another task. Tasks that fit nowhere before the stop time are overflow.
  */
@@ -410,6 +435,8 @@ function earliestFit(free, from, mins, bound = Infinity) {
  * the earliest free time. Breaks are dropped only when they are what stops a task fitting.
  * `strict` (one task) may only go in its own slots, with its break: that is how the planner
  * checks a new task. The Night revision slot is kept for night revision in every mode.
+ * A task put on a day after it had begun (`notBefore: { date, minute }` for that day) never
+ * starts before that minute: it can't go in time that had already passed.
  */
 function placeTasks(frame, slots, ordered, packed, strict = null) {
   const byTime = [...slots].sort((a, b) => a.start - b.start);
@@ -427,23 +454,25 @@ function placeTasks(frame, slots, ordered, packed, strict = null) {
   for (const task of ordered) {
     const night = task.daily?.type === 'night';
     const free = frame.zones.flatMap((zone) => subtract(zone, nightSlot && !night ? [...occupied, nightSlot] : occupied));
+    const from = task.notBefore?.date === frame.date ? task.notBefore.minute : -Infinity;
+    const after = (minute) => Math.max(minute, from);
     let start = null;
     let region = null;
     if (packed && !night) {
-      start = earliestFit(free, cursor.get(PACKED)?.at ?? -Infinity, task.mins);
+      start = earliestFit(free, after(cursor.get(PACKED)?.at ?? -Infinity), task.mins);
       if (start !== null) region = PACKED;
     } else {
       const regions = byTime.filter((slot) => slot.kind === slotKindFor(task, slots));
       for (const candidate of regions) {
-        start = earliestFit(free, cursor.get(candidate)?.at ?? candidate.start, task.mins, boundOf(candidate));
+        start = earliestFit(free, after(cursor.get(candidate)?.at ?? candidate.start), task.mins, boundOf(candidate));
         if (start !== null) {
           region = candidate;
           break;
         }
       }
-      if (start === null && task !== strict) start = earliestFit(free, regions[0]?.start ?? frame.window.regularStart, task.mins);
+      if (start === null && task !== strict) start = earliestFit(free, after(regions[0]?.start ?? frame.window.regularStart), task.mins);
     }
-    if (start === null && task !== strict) start = earliestFit(free, -Infinity, task.mins);
+    if (start === null && task !== strict) start = earliestFit(free, after(-Infinity), task.mins);
     if (start === null) {
       overflow.push(task);
       continue;
@@ -461,8 +490,8 @@ function placeTasks(frame, slots, ordered, packed, strict = null) {
       for (const piece of subtract({ start: last.end, end: last.at }, taken)) breaks.push({ type: 'break', start: piece.start, end: piece.end, long });
     }
     const streak = (last && start - last.end < LONG_BREAK_MINS ? last.streak : 0) + task.mins;
-    // Night revision is one sitting before sleep: its parts follow straight on.
-    const pause = night ? 0 : streak >= LONG_BREAK_AFTER_MINS ? LONG_BREAK_MINS : SHORT_BREAK_MINS;
+    // Every session is followed by a rest; night revision's parts too, so its slot leaves room for them.
+    const pause = !night && streak >= LONG_BREAK_AFTER_MINS ? LONG_BREAK_MINS : SHORT_BREAK_MINS;
     cursor.set(region, { at: start + task.mins + pause, end: start + task.mins, streak });
     // The break is kept free, so nothing else is squeezed into it; it never runs into the next
     // slot or the night revision.
@@ -476,7 +505,7 @@ function placeTasks(frame, slots, ordered, packed, strict = null) {
 /**
  * Lays out a day: the fixed blocks (exam paper, school, tuition, timed habits, meals), the
  * day's slots, and each task in its slot. A task first goes in its own slots in time order,
- * with a 10-minute break after the one before; if they are full it takes the earliest free
+ * with a 5-minute rest after the one before; if they are full it takes the earliest free
  * time after its slot, then any free time that day, without the break. It never overlaps a
  * fixed block or another task. If that leaves tasks over, the day is packed again from its
  * earliest free time instead (a repair step), and whichever fits more is kept. Tasks that fit
@@ -500,27 +529,28 @@ export function stepsFor(chapter) {
     chapter.subject === 'maths' || chapter.subject === 'science' ? 'NCERT exercises' : 'Textbook questions';
   const steps = {
     not: [
-      { title: 'Self study: read and make notes', mins: 45, kind: 'study' },
-      { title: exercises, mins: 40, kind: 'practice' },
-      { title: 'Practise extra questions', mins: 30, kind: 'practice' },
-      { title: 'Revise from your notes', mins: 20, kind: 'revision' },
+      { title: 'Self study: read and make notes', kind: 'study' },
+      { title: exercises, kind: 'practice' },
+      { title: 'Practise extra questions', kind: 'practice' },
+      { title: 'Revise from your notes', kind: 'revision' },
     ],
     learning: [
-      { title: exercises, mins: 40, kind: 'practice' },
-      { title: 'Practise extra questions', mins: 30, kind: 'practice' },
-      { title: 'Revise from your notes', mins: 20, kind: 'revision' },
+      { title: exercises, kind: 'practice' },
+      { title: 'Practise extra questions', kind: 'practice' },
+      { title: 'Revise from your notes', kind: 'revision' },
     ],
     practiced: [
-      { title: 'Revise from your notes', mins: 20, kind: 'revision' },
-      { title: 'Past-paper questions', mins: 30, kind: 'practice' },
+      { title: 'Revise from your notes', kind: 'revision' },
+      { title: 'Past-paper questions', kind: 'practice' },
     ],
     revised: [
-      { title: 'Past-paper questions', mins: 30, kind: 'practice' },
-      { title: 'Final revision', mins: 20, kind: 'revision' },
+      { title: 'Past-paper questions', kind: 'practice' },
+      { title: 'Final revision', kind: 'revision' },
     ],
-    mastered: [{ title: 'Quick revision', mins: 15, kind: 'revision' }],
+    mastered: [{ title: 'Quick revision', kind: 'revision' }],
   };
-  return steps[chapter.status];
+  // Each step is one session: 25 minutes of study or practice, 10 of revision.
+  return steps[chapter.status]?.map((step) => ({ ...step, mins: sessionMins(step.kind) }));
 }
 /** The next test covering the chapter and the last day to finish its steps. */
 export function chapterDeadline(chapterKey, exams, today) {
@@ -583,10 +613,10 @@ export function readiness(chapterKeys, statusByKey) {
   return { revised, total: chapterKeys.length };
 }
 const EXAM_STEP = {
-  not: { mins: 60, what: 'self study and notes', kind: 'study' },
-  learning: { mins: 45, what: 'revise and practise', kind: 'revision' },
-  practiced: { mins: 30, what: 'revision', kind: 'revision' },
-  revised: { mins: 30, what: 'final revision', kind: 'revision' },
+  not: { mins: STUDY_SESSION_MINS, what: 'self study and notes', kind: 'study' },
+  learning: { mins: REVISION_SESSION_MINS, what: 'revise and practise', kind: 'revision' },
+  practiced: { mins: REVISION_SESSION_MINS, what: 'revision', kind: 'revision' },
+  revised: { mins: REVISION_SESSION_MINS, what: 'final revision', kind: 'revision' },
 };
 /**
  * Fills free time before deadlines with suggested blocks, highest priority first.

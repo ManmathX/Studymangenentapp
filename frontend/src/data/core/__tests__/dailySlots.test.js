@@ -34,7 +34,7 @@ describe('daily slots: homework, self study and night revision', () => {
     // Wednesday: tuition 16:00 to 17:30 pushes self study after it, and the tuition is revised at night too.
     const wednesday = routineSlots(profile, WED);
     expect(wednesday[1]).toMatchObject({ start: at(17, 30), end: at(20) });
-    expect(wednesday.at(-1)).toMatchObject({ detail: 'School · Tuition · Self study', start: at(21, 25), end: at(22) });
+    expect(wednesday.at(-1)).toMatchObject({ detail: 'School · Tuition · Self study', start: at(21, 20), end: at(22) });
     // Saturday is a half day, so the slots start earlier.
     expect(routineSlots(profile, SAT)[0]).toMatchObject({ start: at(13, 45), end: at(14, 45) });
     // Sunday: homework in the morning, self study through the day, a short recap at night.
@@ -64,7 +64,7 @@ describe('daily slots: homework, self study and night revision', () => {
     ];
     const { rows, slots } = layoutDay(profile, THU, tasks);
     const startOf = Object.fromEntries(rows.filter((row) => row.type === 'task').map((row) => [row.task.id, row.start]));
-    expect(startOf).toEqual({ hw: at(15), rev: at(16), study: at(16, 30), prac: at(17, 25), night: at(21, 35) });
+    expect(startOf).toEqual({ hw: at(15), rev: at(16), study: at(16, 25), prac: at(17, 15), night: at(21, 35) });
     expect(slots.map((slot) => slot.kind)).toEqual(['homework', 'study', 'study', 'night']);
     expect(slotKindFor({ kind: 'homework' })).toBe('homework');
     expect(slotKindFor({ kind: 'revision' })).toBe('study');

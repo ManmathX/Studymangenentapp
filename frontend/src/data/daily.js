@@ -13,12 +13,11 @@ import { clock24, dateKey, intIn, list, oneOf, optionalText, text, timeMinutes, 
 export const MAX_REST_DAYS_PER_WEEK = 2;
 /** Sanity bound so streaks and study hours can't be inflated by bogus sessions. */
 export const MAX_FOCUS_MINUTES_PER_DAY = 720;
-export const SCREEN_TIME_OPTIONS = ['Under 1 h', '1 to 2 h', '2 to 3 h', 'Over 3 h'];
 
 const BAG_DAYS_AHEAD = 7;
 const HOMEWORK_WEIGHT = 5;
 
-const logDto = (log) => copy({ date: log.date, rest: log.rest, checkin: log.checkin, routines: log.routines, bag: log.bag });
+const logDto = (log) => copy({ date: log.date, rest: log.rest, routines: log.routines, bag: log.bag });
 
 /* ---------- Homework ---------- */
 
@@ -135,7 +134,7 @@ export function removeHomework(id) {
   return null;
 }
 
-/* ---------- Focus, rest days, check-in ---------- */
+/* ---------- Focus and rest days ---------- */
 
 export function logFocus(subject, mins) {
   return write((draft) => {
@@ -197,22 +196,6 @@ export function setRestDay(date, rest) {
     }
     clearDailyPlanFor(draft, date, { rest });
     return logDto(upsertLog(draft, date, { rest }));
-  });
-}
-
-export function saveCheckin(input) {
-  return write((draft) => {
-    const { today } = studentDay(draft);
-    if (typeof input.sleep !== 'number' || input.sleep < 3 || input.sleep > 12 || (input.sleep * 2) % 1 !== 0) {
-      throw invalidField('sleep', 'Sleep is between 3 and 12 hours, in half hours');
-    }
-    const checkin = {
-      sleep: input.sleep,
-      breaks: intIn(input.breaks, 0, 12, 'breaks'),
-      screen: oneOf(input.screen, SCREEN_TIME_OPTIONS, 'screen'),
-      saved: true,
-    };
-    return logDto(upsertLog(draft, today, { checkin }));
   });
 }
 

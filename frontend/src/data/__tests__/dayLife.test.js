@@ -70,11 +70,11 @@ describe('sleep, meals and breaks', () => {
     const task = (id, mins, order) => ({ id, kind: 'study', mins, order, status: 'accepted', score: 1, date: THU });
     const { rows } = layoutDay(profile, THU, [task('a', 45, 1), task('b', 45, 2), task('c', 45, 3), task('d', 30, 4)]);
     const breaks = rows.filter((row) => row.type === 'break').map(({ start, end, long }) => [start, end, long]);
-    // 16:00 a, 16:45 short break, 16:55 b (90 minutes so far), 17:40 long break, 18:00 c, 18:45 short break, 18:55 d.
+    // 16:00 a, 16:45 short break, 16:50 b (90 minutes so far), 17:35 long break, 17:55 c, 18:40 short break, 18:45 d.
     expect(breaks).toEqual([
-      [at(16, 45), at(16, 55), false],
-      [at(17, 40), at(18), true],
-      [at(18, 45), at(18, 55), false],
+      [at(16, 45), at(16, 50), false],
+      [at(17, 35), at(17, 55), true],
+      [at(18, 40), at(18, 45), false],
     ]);
   });
 });

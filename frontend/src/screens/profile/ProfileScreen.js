@@ -302,7 +302,7 @@ function SleepAndMeals({ data }) {
           onChange={(afterSchoolBreakMins) => setValue((current) => ({ ...current, afterSchoolBreakMins }))}
           options={AFTER_SCHOOL_BREAK_OPTIONS.map((mins) => ({ value: mins, label: mins ? `${mins} min` : 'Off' }))}
         />
-        <Muted small>Study also gets a 10-minute break after each task and a 20-minute break after about 90 minutes.</Muted>
+        <Muted small>Study goes in sessions of 25 minutes (10 for revision), each with a 5-minute rest after it, and a 20-minute break after about 90 minutes.</Muted>
       </View>
       {changed ? (
         <View style={[styles.row, styles.padded]}>
@@ -356,7 +356,7 @@ function StudySessions({ sessions, studyEnd }) {
       {rows.length && rows.length < MAX_STUDY_SESSIONS ? (
         <Button title="Add a second session" icon="plus" size="sm" onPress={() => setRows((current) => [...current, { start: '05:30', end: '06:30' }])} testID="add-session" />
       ) : null}
-      <Muted small>{rows.length ? 'Self study goes in these times first; anything left goes after homework. Times inside school or tuition are skipped that day.' : 'Self study goes in the first free time after homework.'}</Muted>
+      <Muted small>{rows.length ? 'Self study goes in these times first; anything left goes after homework. Times inside school or tuition are skipped that day.' : 'Self study goes in the first free time after homework. When school starts late, the free morning before it is self study too.'}</Muted>
       {changed ? (
         <View style={styles.row}>
           <Button title="Save study times" variant="primary" size="sm" onPress={save.execute} loading={save.pending} testID="save-sessions" />

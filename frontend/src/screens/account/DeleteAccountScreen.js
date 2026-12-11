@@ -11,7 +11,7 @@ import { applyServerErrors, rules } from '../../utils/validation';
 const WHAT_GOES = [
   'Your login and email address, from our server',
   'Your plan, tasks, homework and tests, from this phone',
-  'Your streak, focus sessions and check-ins, from this phone',
+  'Your streak and focus sessions, from this phone',
   'Your sharing and privacy settings, from this phone',
 ];
 

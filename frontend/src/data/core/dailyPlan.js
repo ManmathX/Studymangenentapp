@@ -1,12 +1,12 @@
 import { addDays, diffDays, weekday } from './dates';
-import { nightRevisionItems, reservedMins, stepsFor } from './engine';
+import { nightRevisionItems, REVISION_SESSION_MINS, reservedMins, stepsFor } from './engine';
 import { REVISION_INTERVALS } from './types';
 
 /**
  * The daily plan: every day gets a daily revision block, and days without test preparation
  * get self study that fills the rest of the study slot.
  *
- * Daily revision (20 minutes a chapter, up to two chapters):
+ * Daily revision (one 10-minute session a chapter, up to four chapters):
  *   1. chapters whose spaced revision is due (1, 7 and 30 days after they were learnt),
  *   2. the chapters self-studied the day before,
  *   3. the most recently learnt chapters,
@@ -16,12 +16,13 @@ import { REVISION_INTERVALS } from './types';
  *   1. chapters already being worked on (their next step, never on the same day as the last),
  *   2. chapters taught in class that still need practice,
  *   3. new chapters, then practised and revised ones,
- * in syllabus order. Each round takes at most one more step per subject, until the slot is
- * full. Chapters already in a test's preparation, and mastered chapters, are left out.
+ * in syllabus order. Each step is one session (25 minutes, or 10 for a revision step). Each
+ * round takes at most one more step per subject, until the slot is full. Chapters already in a test's preparation, and mastered chapters, are left out.
+ * Time left over that is too short for a 25-minute step gets more 10-minute revision sessions.
  *
  * Night revision, every night just before the stop time, in its own slot: what school taught
- * that day (15 minutes on a school day), each tuition's notes (10 minutes each), and a recap of
- * the day's study (10 minutes).
+ * that day (on a school day), each tuition's notes, and a recap of the day's study: 10 minutes
+ * each, with a 5-minute rest between them.
  *
  * Every block must fit in the day's free time (after the Homework and night slots) and on its
  * timeline. Pure: returns the new blocks and adds them to `load`.
@@ -29,15 +30,13 @@ import { REVISION_INTERVALS } from './types';
 
 /** Days ahead the daily plan is filled in (today, or tomorrow evening, onwards). */
 export const DAILY_PLAN_DAYS = 7;
-export const DAILY_REVISION_MINS = 20;
-const MAX_REVISIONS_PER_DAY = 2;
+/** Daily revision: one 10-minute revision session a chapter, up to four chapters a day. */
+export const DAILY_REVISION_MINS = REVISION_SESSION_MINS;
+const MAX_REVISIONS_PER_DAY = 4;
 const REVISED_RECENTLY_DAYS = 3;
 /** Self study keeps going round the subjects until the slot is full, but at most this many steps per subject a day. */
 const MAX_STEPS_PER_SUBJECT = 4;
 const DAILY_SCORE = 2;
-/** A self-study step may be shortened by up to this much (never below 20 minutes) to use a gap that is a little short. */
-const MAX_SHORTEN_MINS = 15;
-const MIN_STEP_MINS = 20;
 /** Which untouched chapters come first: taught in class, then new, then further along. */
 const START_ORDER = { learning: 0, not: 1, practiced: 2, revised: 3 };
 
@@ -130,6 +129,16 @@ export function planDailyStudy({ profile, chapters, tasks, load, days }) {
     });
   };
 
+  /** For topping up: chapters already learnt or self-studied before `date`, least recently revised first. */
+  const topUpChoices = (date) => {
+    const studiedBefore = new Set([...studiedOn].filter(([day]) => day < date).flatMap(([, keys]) => keys));
+    const when = (chapter) => lastRevised.get(chapter.key) ?? '';
+    return chapters
+      .filter((chapter) => chapter.status !== 'mastered' && !inTestPrep.has(chapter.key) && lastRevised.get(chapter.key) !== date)
+      .filter((chapter) => (chapter.learnedOn && chapter.learnedOn <= date) || studiedBefore.has(chapter.key))
+      .sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : a.position - b.position));
+  };
+
   const studyQueue = (date) => {
     const jobs = [];
     for (const chapter of chapters) {
@@ -183,11 +192,12 @@ export function planDailyStudy({ profile, chapters, tasks, load, days }) {
   for (const { date, mode } of days) {
     let room = dailyRoom(load, profile, date);
     const usedToday = new Set();
-
-    if (mode === 'full' || mode === 'revision') {
+    /** Adds 10-minute daily revision sessions of `choices`, up to `max`, while they fit. */
+    const revise = (choices, max) => {
       let revisions = 0;
-      for (const chapter of revisionChoices(date)) {
-        if (revisions >= MAX_REVISIONS_PER_DAY || room < DAILY_REVISION_MINS) break;
+      for (const chapter of choices) {
+        if (revisions >= max || room < DAILY_REVISION_MINS) break;
+        if (usedToday.has(chapter.key)) continue;
         const block = {
           date,
           subject: chapter.subject,
@@ -207,7 +217,9 @@ export function planDailyStudy({ profile, chapters, tasks, load, days }) {
         usedToday.add(chapter.key);
         noteRevised(chapter.key, date);
       }
-    }
+    };
+
+    if (mode === 'full' || mode === 'revision') revise(revisionChoices(date), MAX_REVISIONS_PER_DAY);
     if (mode === 'full' || mode === 'study') {
       const perSubject = new Map();
       for (let round = 1; round <= MAX_STEPS_PER_SUBJECT; round += 1) {
@@ -228,10 +240,9 @@ export function planDailyStudy({ profile, chapters, tasks, load, days }) {
             why: `Daily self study, step ${job.step + 1} of ${job.steps.length} for this chapter.`,
             daily: { type: 'study', from: job.from, step: job.step, steps: job.steps.length },
           });
-          // The full step if it fits, else a slightly shorter one that uses the gap that is left.
-          const lengths = [step.mins, step.mins - 5, step.mins - 10, step.mins - MAX_SHORTEN_MINS].filter((mins) => mins >= MIN_STEP_MINS && mins <= room);
-          const block = lengths.map(blockOf).find((candidate) => load.fits(profile, date, candidate));
-          if (!block) continue;
+          // A step is one full session (25 minutes, or 10 for revision), never cut short.
+          const block = step.mins <= room ? blockOf(step.mins) : null;
+          if (!block || !load.fits(profile, date, block)) continue;
           place(block);
           room -= block.mins;
           usedToday.add(chapter.key);
@@ -242,6 +253,8 @@ export function planDailyStudy({ profile, chapters, tasks, load, days }) {
         }
         if (!placedThisRound) break;
       }
+      // Time too short for another 25-minute step still gets 10-minute revision sessions.
+      revise(topUpChoices(date), Infinity);
     }
 
     // Every night before sleep: revise what school, each tuition and the day's study covered.

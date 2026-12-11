@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
 import { Card } from '../../components/ui/Layout';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { habitActions, profileActions, taskActions } from '../../services/actions';
+import { profileActions, taskActions } from '../../services/actions';
 import { useSubjectInfo } from '../../store/subjectStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { clockTime, duration } from '../../utils/format';
@@ -51,7 +51,7 @@ export function Timeline({ data }) {
   const items = rows.map((row) => {
     if (row.type === 'fixed') {
       const onEdit = editable && row.key ? () => openSlot(row, row.kind) : null;
-      return <FixedBlock key={`fixed-${row.kind}-${row.start}-${row.label}`} row={row} canTick={isToday} onEdit={onEdit} />;
+      return <FixedBlock key={`fixed-${row.kind}-${row.start}-${row.label}`} row={row} onEdit={onEdit} />;
     }
     if (row.type === 'slot') {
       const inside = taskRows.some((task) => task.start >= row.start && task.start < row.end);
@@ -81,38 +81,43 @@ export function Timeline({ data }) {
 /** Shows the time as "until 06:00" for the night's sleep, otherwise "07:00 to 07:20". */
 const spanOf = (row) => (row.kind === 'sleep' && row.start === 0 ? `until ${clockTime(row.end)}` : row.end >= 24 * 60 ? `from ${clockTime(row.start)}` : `${clockTime(row.start)} to ${clockTime(row.end)}`);
 
-const FixedBlock = memo(function FixedBlock({ row, canTick, onEdit }) {
+const FixedBlock = memo(function FixedBlock({ row, onEdit }) {
   const { colors } = useTheme();
   const look = FIXED_LOOK[row.kind];
-  const tick = useAsyncAction(() => habitActions.setHabitDone(row.habitId, !row.done));
   const ink = look ? colors[look.ink] : colors.textSecondary;
+  // The pencil sits at the right edge of every block; the block itself is not a hidden tap target.
+  // Habits are ticked in Routines (Focus & Habits); here they only show as done.
   return (
-    <Pressable
-      style={styles.block}
-      testID={`fixed-${row.kind}`}
-      onPress={onEdit ?? undefined}
-      disabled={!onEdit}
-      accessibilityRole={onEdit ? 'button' : undefined}
-      accessibilityHint={onEdit ? 'Move, resize or remove it' : undefined}
-    >
+    <View style={styles.block} testID={`fixed-${row.kind}`}>
       <Text style={[styles.at, { color: colors.textSecondary }]}>{row.kind === 'sleep' && row.start === 0 ? '' : clockTime(row.start)}</Text>
-      <View style={[styles.box, row.kind === 'sleep' && styles.thin, { backgroundColor: look ? colors[look.fill] : colors.fill, opacity: row.done ? 0.6 : 1 }]}>
-        <View style={styles.meta}>
-          {look?.icon ? <Icon name={look.icon} size={13} color={ink} /> : null}
-          <Text style={[styles.fixedTitle, { color: ink, fontWeight: row.kind === 'exam' ? '800' : '600', textDecorationLine: row.done ? 'line-through' : 'none' }]}>{row.label}</Text>
-          {look?.tag ? <Text style={[styles.fixedTag, { color: ink, borderColor: ink }]}>{look.tag}</Text> : null}
-          {row.kind === 'habit' && canTick ? (
-            <Button title={row.done ? 'Done' : 'Tick'} icon={row.done ? 'check' : undefined} size="sm" variant={row.done ? 'secondary' : 'ghost'} onPress={tick.execute} loading={tick.pending} testID={`tick-habit-${row.habitId}`} />
-          ) : null}
+      <View style={[styles.box, styles.fixedBox, row.kind === 'sleep' && styles.thin, { backgroundColor: look ? colors[look.fill] : colors.fill, opacity: row.done ? 0.6 : 1 }]}>
+        <View style={styles.fixedMain}>
+          <View style={styles.meta}>
+            {look?.icon ? <Icon name={look.icon} size={13} color={ink} /> : null}
+            <Text style={[styles.fixedTitle, { color: ink, fontWeight: row.kind === 'exam' ? '800' : '600', textDecorationLine: row.done ? 'line-through' : 'none' }]}>{row.label}</Text>
+            {look?.tag ? <Text style={[styles.fixedTag, { color: ink, borderColor: ink }]}>{look.tag}</Text> : null}
+          </View>
+          <Text style={{ color: colors.textTertiary, fontSize: 12 }}>
+            {spanOf(row)}
+            {row.auto ? ' · in your routine' : ''}
+            {row.edited ? ` · changed for ${row.edited === 'always' ? 'every day' : 'this day'}` : ''}
+          </Text>
         </View>
-        <Text style={{ color: colors.textTertiary, fontSize: 12 }}>
-          {spanOf(row)}
-          {row.auto ? ' · in your routine' : ''}
-          {row.edited ? ` · changed for ${row.edited === 'always' ? 'every day' : 'this day'}` : ''}
-          {onEdit ? ' · tap to change' : ''}
-        </Text>
+        {onEdit ? (
+          <Pressable
+            onPress={onEdit}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${row.label}`}
+            accessibilityHint="Move, resize or remove it"
+            style={({ pressed }) => [styles.editButton, { opacity: pressed ? 0.5 : 1 }]}
+            testID={`edit-fixed-${row.key}`}
+          >
+            <Icon name="pencil" size={16} color={ink} />
+          </Pressable>
+        ) : null}
       </View>
-    </Pressable>
+    </View>
   );
 });
 
@@ -202,6 +207,9 @@ const styles = StyleSheet.create({
   at: { width: 42, fontSize: 12, fontWeight: '700', paddingTop: 9, fontVariant: ['tabular-nums'] },
   box: { flex: 1, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 10, gap: 3, borderLeftWidth: 4, borderLeftColor: 'transparent' },
   boxTitle: { fontSize: 14.5, fontWeight: '700' },
+  fixedBox: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fixedMain: { flex: 1, gap: 3 },
+  editButton: { padding: 4 },
   fixedTitle: { fontSize: 13.5, fontWeight: '600', flexShrink: 1 },
   thin: { paddingVertical: 4 },
   removedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 50, marginTop: 4 },

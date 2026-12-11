@@ -1,5 +1,5 @@
 import { addDays, diffDays, eachDay } from './dates';
-import { priority } from './engine';
+import { priority, REVISION_SESSION_MINS, SHORT_BREAK_MINS } from './engine';
 import { examStepsFor, prepRoom } from './examPlan';
 import { shortDate } from './shortDate';
 
@@ -24,9 +24,8 @@ const maxKey = (a, b) => (a > b ? a : b);
 const minKey = (a, b) => (a < b ? a : b);
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
-/** The whole-subject revision the evening before a paper uses the time left that evening: up to 90 minutes, never under 20. */
-const FINAL_REVISION_MAX = 90;
-const FINAL_REVISION_MIN = 20;
+/** The whole-subject revision the evening before a paper: up to six 10-minute revision sessions, as many as fit. */
+const FINAL_REVISION_SESSIONS = 6;
 /** How much more than an even share of the steps left a day may take. */
 const PACE_SLACK = 1.25;
 
@@ -64,17 +63,22 @@ export function planSeriesSlots({ papers, chapters, profile, load, today, start,
     const date = addDays(paper.date, -1);
     if (date < firstDay) continue;
     const daysLeft = Math.max(1, diffDays(today, paper.date));
-    const free = room(date);
-    // The longest revision (up to 90 minutes, at least 20) that fits in the room left and on the timeline.
-    const sizes = [Math.min(FINAL_REVISION_MAX, free), 60, 45, 30, FINAL_REVISION_MIN].filter((mins) => mins >= FINAL_REVISION_MIN && mins <= free);
-    const revision = (mins) =>
-      slotFor(paper, { title: `Revision: all chapters for ${paper.name}`, kind: 'revision', mins, chapterKey: null, score: priority(daysLeft, paper.weight, 2) });
-    const mins = sizes.find((size) => fits(revision(size), date));
-    if (!mins) {
-      unplacedRevisions += 1;
-      continue;
+    // As many 10-minute revision sessions (with a rest after each) as fit, up to six.
+    const count = Math.min(FINAL_REVISION_SESSIONS, Math.floor((room(date) + SHORT_BREAK_MINS) / (REVISION_SESSION_MINS + SHORT_BREAK_MINS)));
+    let placed = 0;
+    for (let part = 1; part <= count; part += 1) {
+      const session = slotFor(paper, {
+        title: `Revision: all chapters for ${paper.name} (part ${part})`,
+        kind: 'revision',
+        mins: REVISION_SESSION_MINS,
+        chapterKey: null,
+        score: priority(daysLeft, paper.weight, 2),
+      });
+      if (room(date) < REVISION_SESSION_MINS || !fits(session, date)) break;
+      place(session, date);
+      placed += 1;
     }
-    place(revision(mins), date);
+    if (!placed) unplacedRevisions += 1;
   }
 
   // 2. Every chapter's steps, mixed across subjects day by day.

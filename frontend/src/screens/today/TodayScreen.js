@@ -6,7 +6,7 @@ import { TaskRow } from '../../components/domain/TaskRow';
 import { Button } from '../../components/ui/Button';
 import { Gradient } from '../../components/ui/Gradient';
 import { Icon } from '../../components/ui/Icon';
-import { Card, Divider, IconTile, Screen, Section, Stack } from '../../components/ui/Layout';
+import { Card, Divider, Screen, Section, Stack } from '../../components/ui/Layout';
 import { CountUp, ProgressBar, Pulse } from '../../components/ui/Motion';
 import { AsyncBoundary, Banner, EmptyState } from '../../components/ui/States';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -114,25 +114,10 @@ function Hero({ data }) {
   );
 }
 
+/** The countdown to the next test. Nothing shows until a test is added; tests are added in Plan. */
 function NextTest({ exam, navigation }) {
   const { colors, radius } = useTheme();
-  if (!exam) {
-    return (
-      <Card style={styles.nextCard}>
-        <View style={styles.nextHead}>
-          <IconTile name="trophy" color={colors.warning} size={40} />
-          <View style={styles.flex}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>NEXT TEST</Text>
-            <Text style={[styles.examName, { color: colors.text }]}>No tests added yet</Text>
-          </View>
-        </View>
-        <Text style={[styles.small, { color: colors.textSecondary }]}>Add your next test and the planner spaces out revision before it.</Text>
-        <View style={styles.buttons}>
-          <Button title="Add your datesheet" icon="plus" size="sm" variant="primary" onPress={() => navigation.navigate('NewDatesheet', { kind: 'unit' })} />
-        </View>
-      </Card>
-    );
-  }
+  if (!exam) return null;
   const urgent = exam.daysLeft <= 3;
   const accent = urgent ? colors.danger : colors.tint;
   const ratio = exam.readiness.total ? exam.readiness.revised / exam.readiness.total : 0;

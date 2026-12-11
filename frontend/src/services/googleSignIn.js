@@ -12,6 +12,14 @@ export const googleSignInAvailable = nativeModulePresent && Boolean(GOOGLE_WEB_C
 
 let configured = false;
 
+/**
+ * Google Play services codes the Android sign-in rejects with (CommonStatusCodes).
+ * 10 means Google doesn't recognise this build: the SHA-1 of the key that signed the APK
+ * isn't on an Android OAuth client for this package. It is not a connection problem.
+ */
+const DEVELOPER_ERROR = '10';
+const NETWORK_ERROR = '7';
+
 function library() {
   const google = require('@react-native-google-signin/google-signin');
   if (!configured) {
@@ -32,11 +40,14 @@ export async function getGoogleIdToken() {
     if (!response.data.idToken) throw new Error('missing id token');
     return response.data.idToken;
   } catch (error) {
-    if (isErrorWithCode(error)) {
-      if (error.code === statusCodes.IN_PROGRESS) return null;
-      if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) throw new Error('Update Google Play services on this phone, then try again.');
-    }
-    throw new Error('Google sign-in didn’t work. Check your connection and try again.');
+    const code = isErrorWithCode(error) ? String(error.code) : null;
+    if (code === statusCodes.IN_PROGRESS) return null;
+    if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) throw new Error('Update Google Play services on this phone, then try again.');
+    if (code === NETWORK_ERROR) throw new Error('Google sign-in needs the internet. Check your connection and try again.');
+    // Visible with `adb logcat`, so the real cause can be read off a release build.
+    console.warn('Google sign-in failed', code, error?.message);
+    if (code === DEVELOPER_ERROR) throw new Error('Google sign-in isn’t set up for this version of the app yet (error 10). Install the app from the Play Store, or try again later.');
+    throw new Error(`Google sign-in didn’t work${code ? ` (error ${code})` : ''}. Try again.`);
   }
 }
 

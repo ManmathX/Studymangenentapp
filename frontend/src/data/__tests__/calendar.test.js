@@ -1,5 +1,6 @@
 import { dashboardApi, examsApi, habitsApi, homeworkApi, planApi, profileApi, tasksApi } from '../api';
 import { addDays } from '../core/dates';
+import { LONG_BREAK_MINS, STUDY_SESSION_MINS } from '../core/engine';
 import { read } from '../db';
 import { freshPlanner, ONBOARDING, TODAY } from './helpers';
 
@@ -58,7 +59,7 @@ describe('exams on continuous days', () => {
       expect(read().tasks.some((task) => task.examId === exam.id && task.date >= exam.date)).toBe(false);
       // The evening before each paper (for most papers, the afternoon of the previous paper) revises that whole subject.
       const before = await planApi.day(addDays(exam.date, -1));
-      expect(taskRows(before).some((row) => row.task.title === `Revision: all chapters for ${exam.name}`)).toBe(true);
+      expect(taskRows(before).some((row) => row.task.title.startsWith(`Revision: all chapters for ${exam.name} (part `))).toBe(true);
       expectNoOverlaps(before);
       expect(before.overflow).toEqual([]);
     }
@@ -99,7 +100,7 @@ describe('exams on continuous days', () => {
     for (const exam of exams) {
       expect(read().tasks.some((task) => task.examId === exam.id && task.date >= exam.date)).toBe(false);
       const before = await planApi.day(addDays(exam.date, -1));
-      expect(taskRows(before).some((row) => row.task.title === `Revision: all chapters for ${exam.name}`)).toBe(true);
+      expect(taskRows(before).some((row) => row.task.title.startsWith(`Revision: all chapters for ${exam.name} (part `))).toBe(true);
       expect(before.overflow).toEqual([]);
       // A unit test is written in school: the school block names it.
       expect((await planApi.day(exam.date)).rows.find((row) => row.kind === 'school').label).toBe(`School · ${exam.name}`);
@@ -302,7 +303,8 @@ describe('every day: self study, daily revision and night revision', () => {
       const day = await planApi.day(date);
       expectNoOverlaps(day);
       expect(day.overflow).toEqual([]);
-      // The study slots are full: no gap is left that could hold another step (20 minutes) and its break.
+      // The study slots are full: no gap is left that could hold another 25-minute session and the
+      // break before it (a long one after about 90 minutes in a row).
       const tasks = taskRows(day);
       for (const slot of day.slots.filter((item) => item.kind === 'study')) {
         let cursor = slot.start;
@@ -312,7 +314,7 @@ describe('every day: self study, daily revision and night revision', () => {
           cursor = Math.max(cursor, row.end);
         }
         largestGap = Math.max(largestGap, slot.end - cursor);
-        expect(largestGap).toBeLessThan(30);
+        expect(largestGap).toBeLessThan(LONG_BREAK_MINS + STUDY_SESSION_MINS);
       }
       // Night revision sits in its own slot at the end of the day.
       const night = day.slots.find((slot) => slot.kind === 'night');
@@ -330,7 +332,11 @@ describe('every day: self study, daily revision and night revision', () => {
     // spaced revision is due, otherwise practised, before any new chapter is started.
     const coveredToday = [...daily('revision', TODAY), ...daily('study', TODAY)].map((task) => task.chapterKey);
     expect(coveredToday).toEqual(expect.arrayContaining(['maths-1', 'maths-2', 'science-1']));
-    expect(daily('study', TODAY)[0]).toMatchObject({ chapterKey: 'science-1', kind: 'practice' });
+    // They are revised today, so their practice starts tomorrow.
+    expect(daily('study', addDays(TODAY, 1)).slice(0, 2)).toEqual([
+      expect.objectContaining({ chapterKey: 'maths-1', kind: 'practice' }),
+      expect.objectContaining({ chapterKey: 'science-1', kind: 'practice' }),
+    ]);
     // A chapter studied today is revised tomorrow.
     const studiedToday = daily('study', TODAY).map((task) => task.chapterKey);
     expect(daily('revision', addDays(TODAY, 1)).some((task) => studiedToday.includes(task.chapterKey))).toBe(true);
@@ -358,7 +364,7 @@ describe('every day: self study, daily revision and night revision', () => {
     const before = read().chapters.find((chapter) => chapter.key === revision.chapterKey).revisions;
     const { chapter } = await tasksApi.update(revision.id, { done: true });
     expect(chapter.revisions).toBe(before + 1);
-    const step = daily('study', TODAY).find((task) => task.kind === 'practice');
+    const step = daily('study').find((task) => task.kind === 'practice' && task.daily.from === 'learning');
     expect((await tasksApi.update(step.id, { done: true })).chapter.status).toBe('practiced');
   });
 });

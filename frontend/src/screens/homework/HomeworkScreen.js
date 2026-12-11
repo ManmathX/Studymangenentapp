@@ -1,15 +1,15 @@
-import { useCallback, useMemo } from 'react';
-import { ActivityIndicator, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../../components/ui/Button';
-import { CheckRow } from '../../components/ui/Controls';
+import { Icon } from '../../components/ui/Icon';
 import { Card, IconTile, ThemedRefreshControl } from '../../components/ui/Layout';
-import { Appear, CountUp } from '../../components/ui/Motion';
-import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States';
+import { Appear, CountUp, ProgressBar } from '../../components/ui/Motion';
+import { ErrorState, LoadingState } from '../../components/ui/States';
 import { homeworkApi } from '../../data/api';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { usePagedList } from '../../hooks/usePagedList';
 import { useResource } from '../../hooks/useResource';
-import { habitActions, homeworkActions } from '../../services/actions';
+import { homeworkActions } from '../../services/actions';
 import { resources } from '../../services/resources';
 import { useTheme } from '../../theme/ThemeProvider';
 import { addDays, dayName } from '../../utils/format';
@@ -25,42 +25,57 @@ const GROUPS = [
 
 const loadDonePage = (page) => homeworkApi.page('done', page);
 
+/**
+ * Homework: a summary card (what's left, how the week is going, Add homework), the open homework
+ * grouped by when it's due, and finished homework folded away under Done until it's opened.
+ */
 export function HomeworkScreen({ navigation }) {
   const { colors, layout } = useTheme();
   const summary = useResource(resources.homeworkSummary);
   const open = useResource(resources.homeworkOpen);
-  const bag = useResource(resources.bag);
   const done = usePagedList(loadDonePage);
+  const [showDone, setShowDone] = useState(false);
   const toggle = useAsyncAction(homeworkActions.toggleDone);
   const remove = useAsyncAction(homeworkActions.remove);
   const busy = toggle.pending || remove.pending;
   const today = summary.data?.today;
+  const doneCount = done.total ?? done.items.length;
 
   const sections = useMemo(() => {
     if (!today || !open.data) return [];
     const groups = GROUPS.map(([title, test, icon, tone]) => ({ key: title, title, icon, tone, data: open.data.filter((item) => test(item, today)) })).filter((group) => group.data.length);
-    return [
-      ...(groups.length ? groups : [{ key: 'none', title: 'Pending', icon: 'homework', tone: 'tint', data: [], empty: 'No homework pending. Nice! 🎉' }]),
-      { key: 'bag', title: bag.data ? `Bag for ${dayName(bag.data.date, today)}` : 'Bag', icon: 'bag', tone: 'warning', meta: bag.data ? `${bag.data.packed} of ${bag.data.items.length}` : '', data: bag.data ? [bag.data] : [], kind: 'bag' },
-      { key: 'done', title: 'Done', icon: 'check', tone: 'success', data: done.items, empty: done.loading ? null : 'Finished homework shows up here.' },
-    ];
-  }, [bag.data, done.items, done.loading, open.data, today]);
+    const finished = doneCount ? [{ key: 'done', title: 'Done', icon: 'check', tone: 'success', meta: String(doneCount), data: showDone ? done.items : [], collapsible: true }] : [];
+    return [...groups, ...finished];
+  }, [done.items, doneCount, open.data, showDone, today]);
 
   const renderItem = useCallback(
-    ({ item, section, index }) => (
+    ({ item, index }) => (
       <Appear delay={Math.min(index, 6) * 40}>
-        {section.kind === 'bag' ? <BagCard bag={item} /> : <HomeworkRow item={item} today={today} onToggle={toggle.execute} onDelete={remove.execute} disabled={busy} />}
+        <HomeworkRow item={item} today={today} onToggle={toggle.execute} onDelete={remove.execute} disabled={busy} />
       </Appear>
     ),
     [today, toggle.execute, remove.execute, busy],
   );
 
+  const renderSectionHeader = useCallback(
+    ({ section }) => (
+      <SectionHeader
+        title={section.title}
+        icon={section.icon}
+        tone={section.tone}
+        meta={section.meta ?? String(section.data.length)}
+        expanded={section.collapsible ? showDone : undefined}
+        onPress={section.collapsible ? () => setShowDone((shown) => !shown) : undefined}
+      />
+    ),
+    [showDone],
+  );
+
   const refresh = useCallback(() => {
     summary.refresh();
     open.refresh();
-    bag.refresh();
     done.reload();
-  }, [bag, done, open, summary]);
+  }, [done, open, summary]);
 
   if (summary.isLoading || open.isLoading) return <LoadingState />;
   if ((summary.error && !summary.data) || (open.error && !open.data)) return <ErrorState error={summary.error ?? open.error} onRetry={refresh} />;
@@ -71,14 +86,13 @@ export function HomeworkScreen({ navigation }) {
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[styles.content, { maxWidth: layout.maxContentWidth }]}
       sections={sections}
-      keyExtractor={(item, index) => item.id ?? item.date ?? String(index)}
+      keyExtractor={(item, index) => item.id ?? String(index)}
       renderItem={renderItem}
       stickySectionHeadersEnabled={false}
-      renderSectionHeader={({ section }) => <SectionHeader title={section.title} icon={section.icon} tone={section.tone} meta={section.meta ?? (section.key === 'done' ? '' : String(section.data.length))} />}
-      renderSectionFooter={({ section }) => (section.empty && !section.data.length ? <EmptyState icon={section.key === 'done' ? 'check' : 'star'} message={section.empty} /> : null)}
-      ListHeaderComponent={<Header summary={summary.data} onAdd={() => navigation.navigate('NewHomework')} />}
-      ListFooterComponent={done.loading ? <ActivityIndicator style={styles.footer} /> : done.error ? <ErrorState error={done.error} onRetry={done.retry} /> : null}
-      onEndReached={done.loadMore}
+      renderSectionHeader={renderSectionHeader}
+      ListHeaderComponent={<Summary summary={summary.data} open={open.data} onAdd={() => navigation.navigate('NewHomework')} />}
+      ListFooterComponent={done.error ? <ErrorState error={done.error} onRetry={done.retry} /> : showDone && done.loading ? <ActivityIndicator style={styles.footer} /> : null}
+      onEndReached={showDone ? done.loadMore : undefined}
       onEndReachedThreshold={0.4}
       refreshControl={<ThemedRefreshControl refreshing={summary.isRefreshing || open.isRefreshing} onRefresh={refresh} />}
       initialNumToRender={12}
@@ -87,81 +101,112 @@ export function HomeworkScreen({ navigation }) {
   );
 }
 
-function Header({ summary, onAdd }) {
+/** What's left to do, the week's progress, and the Add homework button, in one card. */
+function Summary({ summary, open, onAdd }) {
   const { colors } = useTheme();
-  return (
-    <View style={styles.header}>
-      <View style={styles.tiles}>
-        <Tile value={summary.dueThisWeek} label="Due in 7 days" icon="bell" color={colors.tint} />
-        <Tile value={summary.doneThisWeek} label="Done this week" icon="check" color={colors.success} />
-      </View>
-      <Button title="Add homework" icon="plus" variant="primary" block onPress={onAdd} testID="add-homework" />
-    </View>
-  );
-}
+  const { today, dueThisWeek, doneThisWeek } = summary;
+  const overdue = open.filter((item) => item.due < today).length;
+  const next = open.find((item) => item.due >= today);
+  const clear = open.length === 0;
+  const week = doneThisWeek + dueThisWeek;
 
-function Tile({ value, label, icon, color }) {
-  const { colors } = useTheme();
   return (
-    <Card style={styles.tile}>
-      <IconTile name={icon} color={color} size={34} />
-      <View>
-        <CountUp value={value} style={{ color: colors.text, fontSize: 22, fontWeight: '900' }} />
-        <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+    <Card style={styles.summary} testID="homework-summary">
+      <View style={styles.summaryTop}>
+        <IconTile name={clear ? 'check' : 'homework'} color={clear ? colors.success : colors.tint} size={46} />
+        <View style={styles.flex}>
+          {clear ? (
+            <Text style={[styles.headline, { color: colors.text }]}>All caught up</Text>
+          ) : (
+            <View style={styles.headlineRow}>
+              <CountUp value={open.length} style={[styles.headline, { color: colors.text }]} />
+              <Text style={[styles.headlineUnit, { color: colors.textSecondary }]}>to do</Text>
+            </View>
+          )}
+          <Text style={[styles.subline, { color: colors.textSecondary }]}>
+            {clear ? (
+              'Nothing pending. Add homework when your teacher sets it.'
+            ) : (
+              <>
+                {overdue ? <Text style={{ color: colors.danger, fontWeight: '700' }}>{overdue} overdue</Text> : null}
+                {overdue && next ? ' · ' : ''}
+                {next ? `Next due ${dayName(next.due, today)}` : ''}
+              </>
+            )}
+          </Text>
+        </View>
       </View>
+
+      {week ? (
+        <View style={styles.week}>
+          <View style={styles.weekLabels}>
+            <Text style={[styles.weekTitle, { color: colors.text }]}>This week</Text>
+            <Text style={[styles.weekCount, { color: colors.textSecondary }]}>
+              {doneThisWeek} of {week} done
+            </Text>
+          </View>
+          <ProgressBar progress={doneThisWeek / week} color={colors.success} track={colors.fill} height={8} />
+        </View>
+      ) : null}
+
+      <Button title="Add homework" icon="plus" variant="primary" block onPress={onAdd} testID="add-homework" />
     </Card>
   );
 }
 
-function SectionHeader({ title, meta, icon, tone }) {
+/** A group heading. Give `onPress` (and `expanded`) to make it open and close its group. */
+function SectionHeader({ title, meta, icon, tone, onPress, expanded }) {
   const { colors } = useTheme();
   const color = colors[tone] ?? colors.tint;
-  return (
-    <View style={styles.sectionHeader}>
+  const content = (
+    <>
       {icon ? <IconTile name={icon} color={color} size={24} /> : null}
-      <Text style={[styles.sectionTitle, { color: tone === 'danger' ? colors.danger : colors.text }]} accessibilityRole="header">
+      <Text style={[styles.sectionTitle, { color: tone === 'danger' ? colors.danger : colors.text }]} accessibilityRole={onPress ? undefined : 'header'}>
         {title}
       </Text>
       {meta ? (
         <View style={[styles.metaPill, { backgroundColor: colors.fill }]}>
-          <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700' }}>{meta}</Text>
+          <Text style={[styles.metaText, { color: colors.textSecondary }]}>{meta}</Text>
         </View>
       ) : null}
-    </View>
+      {onPress ? (
+        <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
+          <Icon name="chevron" size={18} color={colors.textTertiary} />
+        </View>
+      ) : null}
+    </>
   );
-}
-
-function BagCard({ bag }) {
-  const { colors } = useTheme();
-  const toggle = (item) => habitActions.setBagItem(bag.date, item.id, !item.checked);
+  if (!onPress) return <View style={styles.sectionHeader}>{content}</View>;
   return (
-    <Card flush style={styles.bag}>
-      <View style={styles.periods} accessibilityLabel="Periods">
-        {bag.periods.map((period) => (
-          <Text key={period.number} style={[styles.period, { color: colors.textSecondary, backgroundColor: colors.fill }]}>
-            {period.number} {period.label}
-          </Text>
-        ))}
-      </View>
-      {bag.items.map((item) => (
-        <CheckRow key={item.id} label={item.label} checked={item.checked} onToggle={() => toggle(item)} />
-      ))}
-      <Text style={[styles.bagFoot, { color: colors.textSecondary }]}>Tick each thing as you pack it. Built from your timetable and homework due.</Text>
-    </Card>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      accessibilityLabel={`${title}, ${meta}. ${expanded ? 'Hide' : 'Show'}`}
+      style={({ pressed }) => [styles.sectionHeader, { opacity: pressed ? 0.6 : 1 }]}
+      testID="homework-done-toggle"
+    >
+      {content}
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 32, width: '100%', alignSelf: 'center' },
-  header: { gap: 10, marginBottom: 4 },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  flex: { flex: 1 },
+  summary: { gap: 16, marginBottom: 4 },
+  summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  headlineRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  headline: { fontSize: 24, fontWeight: '900' },
+  headlineUnit: { fontSize: 15, fontWeight: '700' },
+  subline: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  week: { gap: 7 },
+  weekLabels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  weekTitle: { fontSize: 13, fontWeight: '700' },
+  weekCount: { fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 18, paddingBottom: 10, paddingHorizontal: 2 },
   sectionTitle: { fontSize: 17, fontWeight: '800', flex: 1 },
   metaPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  bag: { paddingBottom: 8, marginBottom: 4 },
-  periods: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 },
-  period: { fontSize: 11.5, fontWeight: '600', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
-  bagFoot: { fontSize: 12, paddingHorizontal: 14, paddingTop: 2, lineHeight: 16 },
+  metaText: { fontSize: 12, fontWeight: '700' },
   footer: { marginVertical: 16 },
 });

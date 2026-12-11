@@ -65,8 +65,13 @@ describe('half-yearly and final exam plan', () => {
     const { blocks, papers } = plan();
     for (const paper of papers) {
       const whole = blocks.filter((block) => block.examId === paper.id && !block.chapterKey);
-      expect(whole).toEqual([expect.objectContaining({ date: addDays(paper.date, -1), kind: 'revision', mins: expect.any(Number) })]);
-      expect(whole[0].title).toBe(`Revision: all chapters for ${paper.name}`);
+      // 10-minute revision sessions, up to six, on the evening before.
+      expect(whole.length).toBeGreaterThan(0);
+      expect(whole.length).toBeLessThanOrEqual(6);
+      whole.forEach((block, index) => {
+        expect(block).toMatchObject({ date: addDays(paper.date, -1), kind: 'revision', mins: 10 });
+        expect(block.title).toBe(`Revision: all chapters for ${paper.name} (part ${index + 1})`);
+      });
     }
   });
 

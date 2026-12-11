@@ -84,8 +84,9 @@ describe('setup', () => {
 
   it('builds the profile, chapters, test and the test’s study slots', async () => {
     const result = await onboarded();
-    // maths-3 (not started): self study, homework, revision; maths-1 and maths-2 (learning): homework, revision; plus a whole-test revision.
-    expect(result).toMatchObject({ planned: 8, firstDate: TODAY, profile: { name: 'Asha', cls: 9, today: TODAY, ageMode: 'deeper' } });
+    // maths-3 (not started): self study, homework, revision; maths-1 and maths-2 (learning): homework, revision;
+    // plus the whole-test revision as five 10-minute sessions.
+    expect(result).toMatchObject({ planned: 12, firstDate: TODAY, profile: { name: 'Asha', cls: 9, today: TODAY, ageMode: 'deeper' } });
     expect(read().tasks.every((task) => task.status === 'accepted' && task.date < '2026-11-28')).toBe(true);
     const maths = await chaptersApi.list('maths');
     expect(maths.find((chapter) => chapter.key === 'maths-1').status).toBe('learning');
@@ -348,7 +349,7 @@ describe('chapters', () => {
     await onboarded();
     expect(await chaptersApi.setStatus('maths-5', 'learning')).toMatchObject({ status: 'learning', learnedOn: TODAY, revisions: 0 });
     const revision = await chaptersApi.addRevision('maths-5');
-    expect(revision.task).toMatchObject({ kind: 'revision', mins: 15, date: TODAY });
+    expect(revision.task).toMatchObject({ kind: 'revision', mins: 10, date: TODAY });
     expect(revision.chapter.revisions).toBe(1);
     await expect(chaptersApi.addRevision('maths-6')).rejects.toMatchObject({ code: 'NO_REVISION_DUE' });
     expect((await chaptersApi.snooze('maths-5')).snoozedUntil).toBe('2026-11-19');
@@ -496,10 +497,11 @@ describe('unit tests update the calendar', () => {
   it('adds self study, homework and revision slots before the test', async () => {
     await onboarded();
     const { exam, planned } = await examsApi.create(scienceTest);
-    // science-1 was taught (learning): homework + revision; science-2 not started: self study + homework + revision; plus whole-test revision.
-    expect(planned).toMatchObject({ added: 6, counts: { study: 1, homework: 2, revision: 3 }, reason: null });
+    // science-1 was taught (learning): homework + revision; science-2 not started: self study + homework + revision;
+    // plus the whole-test revision as three 10-minute sessions.
+    expect(planned).toMatchObject({ added: 8, counts: { study: 1, homework: 2, revision: 5 }, reason: null });
     const slots = slotsFor(exam.id);
-    expect(slots).toHaveLength(6);
+    expect(slots).toHaveLength(8);
     for (const slot of slots) {
       expect(slot).toMatchObject({ status: 'accepted', source: 'app', deadline: '2026-12-01' });
       expect(slot.date >= TODAY && slot.date < '2026-12-02').toBe(true);
@@ -521,14 +523,35 @@ describe('unit tests update the calendar', () => {
   it('does not double-plan a chapter that already has slots before the test', async () => {
     await onboarded();
     const { planned } = await examsApi.create({ subject: 'maths', name: 'Maths quiz', date: '2026-11-25', weight: 10, chapterKeys: ['maths-3'] });
-    expect(planned).toMatchObject({ added: 1, counts: { study: 0, homework: 0, revision: 1 } });
+    // Only the whole-test revision: three 10-minute sessions.
+    expect(planned).toMatchObject({ added: 3, counts: { study: 0, homework: 0, revision: 3 } });
   });
 
   it('tells the student when the test is too close to plan for', async () => {
     await onboarded();
-    advanceDays(9 / 24); // 20:30 in Kolkata, after the 19:00 cut-off: planning starts tomorrow, the test day itself.
+    advanceDays(11 / 24); // 22:30 in Kolkata, after the 22:00 sleep time: planning starts tomorrow, the test day itself.
     const { planned } = await examsApi.create({ ...scienceTest, date: '2026-11-19' });
     expect(planned).toMatchObject({ added: 0, reason: 'NO_TIME', firstDate: null });
+  });
+
+  it('plans the first day from now: set up in the evening, today still gets its plan in the time ahead', async () => {
+    advanceDays(9 / 24); // 20:30 in Kolkata
+    await onboarded();
+    await dashboardApi.today();
+    const tasks = (await planApi.day(TODAY)).rows.filter((row) => row.type === 'task');
+    expect(tasks.some((row) => row.task.daily?.type === 'night')).toBe(true);
+    // Nothing lands in time that has already passed.
+    expect(tasks.every((row) => row.start >= 20 * 60 + 30)).toBe(true);
+    // Moving a task to today puts it after now too.
+    const later = read().tasks.find((task) => task.date > TODAY && !task.done && !task.daily);
+    await tasksApi.update(later.id, { date: TODAY });
+    expect(read().tasks.find((task) => task.id === later.id).notBefore).toEqual({ date: TODAY, minute: 20 * 60 + 30 });
+    const moved = (await planApi.day(TODAY)).rows.find((row) => row.type === 'task' && row.task.id === later.id);
+    // It goes after now, or (with no room left tonight) shows as not fitting: never in the past.
+    if (moved) expect(moved.start).toBeGreaterThanOrEqual(20 * 60 + 30);
+    // Moved on again to another day, the limit goes with the old date.
+    await tasksApi.update(later.id, { date: addDays(TODAY, 2) });
+    expect(read().tasks.find((task) => task.id === later.id).notBefore).toBeUndefined();
   });
 
   it('removing a test removes its unfinished slots but keeps time already studied', async () => {
@@ -721,10 +744,8 @@ describe('habits', () => {
     await expect(habitsApi.takeRestDay()).rejects.toMatchObject({ code: 'ALREADY_STUDIED' });
   });
 
-  it('saves the check-in and routines', async () => {
+  it('saves the routines', async () => {
     await onboarded();
-    expect((await habitsApi.saveCheckin({ sleep: 7.5, breaks: 3, screen: '1 to 2 h' })).checkin).toEqual({ sleep: 7.5, breaks: 3, screen: '1 to 2 h', saved: true });
-    await expect(habitsApi.saveCheckin({ sleep: 7.3, breaks: 3, screen: '1 to 2 h' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     await habitsApi.setHabitDone('morning-0', true);
     await habitsApi.setHabitDone('morning-2', true);
     const morning = (await dashboardApi.habits()).routine.habits.filter((habit) => habit.part === 'morning');
@@ -781,7 +802,7 @@ describe('habits', () => {
   it('reads routine ticks saved by older versions', async () => {
     await onboarded();
     write((draft) => {
-      draft.dailyLogs[TODAY] = { date: TODAY, rest: false, checkin: null, routines: { morning: [true, false, true], evening: [false, true, false] }, bag: {} };
+      draft.dailyLogs[TODAY] = { date: TODAY, rest: false, routines: { morning: [true, false, true], evening: [false, true, false] }, bag: {} };
     });
     const ticks = () => dashboardApi.habits().then((habits) => habits.routine.habits.map((habit) => habit.done));
     expect(await ticks()).toEqual([true, false, true, false, true, false]);

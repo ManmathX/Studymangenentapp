@@ -107,9 +107,9 @@ describe('the day frame', () => {
       [at(9), at(13)],
       [at(15), at(16)],
       [at(17, 30), at(20)],
-      [at(20, 45), at(21, 40)],
+      [at(20, 45), at(21, 35)],
     ]);
-    expect(slots.at(-1)).toMatchObject({ kind: 'night', detail: 'Maths tuition · Self study', start: at(21, 40), end: at(22) });
+    expect(slots.at(-1)).toMatchObject({ kind: 'night', detail: 'Maths tuition · Self study', start: at(21, 35), end: at(22) });
     // Before the first paper there is still homework and Test prep.
     expect(routineSlots(base, WED, exams).map((slot) => slot.label)).toEqual(['Homework', 'Test prep', 'Test prep', 'Night revision']);
   });
@@ -177,18 +177,59 @@ describe('the day frame', () => {
       { kind: 'study', label: 'Self study', key: 'study', start: at(20, 45), end: at(21, 35) },
       { kind: 'night', label: 'Night revision', key: 'night', detail: 'School · Self study', start: at(21, 35), end: at(22) },
     ]);
-    const { rows, overflow } = layoutDay(profile, THU, [task('a', 'study', 45, 1), task('b', 'revision', 40, 2), task('c', 'practice', 30, 3)]);
+    const { rows, overflow } = layoutDay(profile, THU, [task('a', 'study', 45, 1), task('b', 'revision', 45, 2), task('c', 'practice', 30, 3)]);
     const startOf = Object.fromEntries(rows.filter((row) => row.type === 'task').map((row) => [row.task.id, row.start]));
     // `b` does not fit what is left of the morning session, so it goes after homework; `c` does.
-    expect(startOf).toEqual({ a: at(5, 30), b: at(16), c: at(6, 25) });
+    expect(startOf).toEqual({ a: at(5, 30), b: at(16), c: at(6, 20) });
     expect(overflow).toEqual([]);
   });
 
-  it('ends the day at the student’s stop time and plans tomorrow from three hours before it', () => {
+  it('makes the free morning before afternoon school study time', () => {
+    const afternoon = { ...base, schoolStart: at(11, 30), schoolEnd: at(17, 30), tuitions: [] };
+    const frame = dayFrame(afternoon, THU);
+    // Up at 06:00, breakfast 07:00–07:20, and an hour to get ready before 11:30 school.
+    expect(frame.sessions).toEqual([
+      { start: at(6), end: at(7) },
+      { start: at(7, 20), end: at(10, 30) },
+    ]);
+    expect(frame.window.start).toBe(at(6));
+    const slots = routineSlots(afternoon, THU);
+    expect(slots.filter((slot) => slot.session)).toEqual([
+      { kind: 'study', label: 'Self study', key: 'study', start: at(6), end: at(7), session: true },
+      { kind: 'study', label: 'Self study', key: 'study', start: at(7, 20), end: at(10, 30), session: true },
+    ]);
+    // Homework still comes after school, lunch and the break.
+    expect(slots.find((slot) => slot.kind === 'homework').start).toBeGreaterThanOrEqual(at(17, 30));
+    const { rows } = layoutDay(afternoon, THU, [task('a', 'study', 45, 1)]);
+    expect(rows.find((row) => row.type === 'task')).toMatchObject({ start: at(6) });
+
+    // A usual 07:45 start leaves 45 minutes before getting ready: too short, so no morning study.
+    expect(dayFrame(base, THU).sessions).toEqual([]);
+    // The student's own morning session decides instead.
+    const own = { ...afternoon, studySessions: [{ start: at(8), end: at(9) }] };
+    expect(dayFrame(own, THU).sessions).toEqual([{ start: at(8), end: at(9) }]);
+    // No school, no morning rule: the day already starts at 09:00.
+    expect(dayFrame(afternoon, SUN).sessions).toEqual([]);
+  });
+
+  it('ends the day at the student’s stop time and plans today until then, tomorrow after it', () => {
     expect(dayFrame({ ...base, studyEnd: at(23) }, THU).window.end).toBe(at(23));
-    expect(startDay({ date: THU, hour: 19 }, base)).toBe(FRI);
-    expect(startDay({ date: THU, hour: 19 }, { ...base, studyEnd: at(23) })).toBe(THU);
-    expect(startDay({ date: THU, hour: 18 }, { ...base, studyEnd: at(21) })).toBe(FRI);
+    expect(startDay({ date: THU, hour: 19, minute: at(19) }, base)).toBe(THU);
+    expect(startDay({ date: THU, hour: 21, minute: at(21, 55) }, base)).toBe(THU);
+    expect(startDay({ date: THU, hour: 22, minute: at(22) }, base)).toBe(FRI);
+    expect(startDay({ date: THU, hour: 22, minute: at(22, 30) }, { ...base, studyEnd: at(23) })).toBe(THU);
+    expect(startDay({ date: THU, hour: 21, minute: at(21) }, { ...base, studyEnd: at(21) })).toBe(FRI);
+  });
+
+  it('never places a task before the minute it was put on the day', () => {
+    const late = task('late', 'study', 30, 1, { notBefore: { date: THU, minute: at(18) } });
+    const { rows } = layoutDay(base, THU, [late]);
+    expect(rows.find((row) => row.type === 'task').start).toBeGreaterThanOrEqual(at(18));
+    // On another day the limit doesn't apply.
+    const startOn = (item) => layoutDay(base, FRI, [item]).rows.find((row) => row.type === 'task').start;
+    const { notBefore, ...plain } = late;
+    expect(notBefore).toBeTruthy();
+    expect(startOn({ ...late, date: FRI })).toBe(startOn({ ...plain, date: FRI }));
   });
 
   it('puts tasks wherever there is room when their own slot is full, and only overflows when the day is full', () => {

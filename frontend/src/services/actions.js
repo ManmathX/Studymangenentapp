@@ -68,7 +68,7 @@ export const chapterActions = {
         return `${tasks.length} step${tasks.length > 1 ? 's' : ''} added: ${days.join(', ')}.`;
       },
     }),
-  addRevision: (chapter) => run(() => chaptersApi.addRevision(chapter.key), { success: '15 min revision added to today.' }),
+  addRevision: (chapter) => run(() => chaptersApi.addRevision(chapter.key), { success: '10 min revision added to today.' }),
   snooze: (chapter) => run(() => chaptersApi.snooze(chapter.key), { success: 'We’ll remind you tomorrow.' }),
 };
 
@@ -130,7 +130,6 @@ export const homeworkActions = {
 
 export const habitActions = {
   takeRestDay: () => run(habitsApi.takeRestDay, { success: 'Rest day logged. Your streak is safe.' }),
-  saveCheckin: (body) => run(() => habitsApi.saveCheckin(body), { success: 'Check-in saved. Only you can see it.', invalidate: ['habits'] }),
   addHabit: (body) => run(() => habitsApi.addHabit(body), { success: (habit) => `${habit.name} added to your routine.`, invalidate: ['habits'] }),
   updateHabit: (id, changes) => run(() => habitsApi.updateHabit(id, changes), { success: (habit) => `${habit.name} saved.`, invalidate: ['habits'] }),
   moveHabit: (id, direction) => run(() => habitsApi.moveHabit(id, direction), { invalidate: ['habits'] }),
@@ -149,7 +148,6 @@ export const habitActions = {
     if (!confirmed) return null;
     return run(() => habitsApi.removeHabit(habit.id), { success: `${habit.name} removed from your routine.`, invalidate: ['habits'] });
   },
-  setBagItem: (date, itemId, checked) => run(() => habitsApi.setBagItem(date, itemId, checked), { invalidate: ['bag'] }),
 };
 
 export const profileActions = {

@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SubjectDot } from "../../components/domain/Badges";
 import { StreakCalendar } from "../../components/domain/Charts";
 import { Button } from "../../components/ui/Button";
-import { SegmentedControl, Stepper } from "../../components/ui/Controls";
 import { Icon } from "../../components/ui/Icon";
 import {
   Card,
@@ -28,13 +27,6 @@ import { dayName, hours, plural } from "../../utils/format";
 import { FocusHistory } from "./FocusHistory";
 import { FocusTimer } from "./FocusTimer";
 import { Routines } from "./Routines";
-
-const SCREEN_OPTIONS = [
-  { value: "Under 1 h", label: "Under 1 h" },
-  { value: "1 to 2 h", label: "1–2 h" },
-  { value: "2 to 3 h", label: "2–3 h" },
-  { value: "Over 3 h", label: "3 h +" },
-];
 
 export function HabitsScreen() {
   const habits = useResource(resources.habits);
@@ -72,10 +64,6 @@ export function HabitsScreen() {
                 routine={data.routine}
                 today={data.today}
                 key={data.today}
-              />
-              <CheckIn
-                checkin={data.checkin}
-                key={`${data.today}-${data.checkin.saved}`}
               />
               <Streak data={data} />
               <Nudges nudges={data.nudges} today={data.today} />
@@ -318,99 +306,6 @@ function LegendDot({ color, border, label }) {
   );
 }
 
-function CheckIn({ checkin }) {
-  const { colors } = useTheme();
-  const [values, setValues] = useState({
-    sleep: checkin.sleep,
-    breaks: checkin.breaks,
-    screen: checkin.screen,
-  });
-  const save = useAsyncAction(() => habitActions.saveCheckin(values));
-  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-  const changed =
-    values.sleep !== checkin.sleep ||
-    values.breaks !== checkin.breaks ||
-    values.screen !== checkin.screen;
-  return (
-    <Section
-      title="Check-in"
-      collapsible
-      summary={
-        checkin.saved
-          ? "Saved for today. Tap to update."
-          : "Sleep, breaks and screen time. 20 seconds."
-      }
-      testID="section-checkin"
-      icon="moon"
-      iconColor="#6366F1"
-      meta={
-        checkin.saved
-          ? changed
-            ? "Unsaved changes"
-            : "Saved today"
-          : "Not saved yet"
-      }
-      flush
-      footer={
-        values.sleep < 8
-          ? "Teenagers need 8 to 10 hours of sleep. Tonight’s plan ends by 22:00 to help."
-          : "Only you can see your check-ins."
-      }
-    >
-      <Stepper
-        label="Sleep last night"
-        valueLabel={`${values.sleep} h`}
-        onDecrement={() =>
-          setValues((v) => ({ ...v, sleep: clamp(v.sleep - 0.5, 3, 12) }))
-        }
-        onIncrement={() =>
-          setValues((v) => ({ ...v, sleep: clamp(v.sleep + 0.5, 3, 12) }))
-        }
-      />
-      <Divider />
-      <Stepper
-        label="Breaks today"
-        valueLabel={String(values.breaks)}
-        onDecrement={() =>
-          setValues((v) => ({ ...v, breaks: clamp(v.breaks - 1, 0, 12) }))
-        }
-        onIncrement={() =>
-          setValues((v) => ({ ...v, breaks: clamp(v.breaks + 1, 0, 12) }))
-        }
-      />
-      <Divider />
-      <View style={styles.padded}>
-        <Text style={{ color: colors.text, fontSize: 16 }}>
-          Screen time, not studying
-        </Text>
-        <SegmentedControl
-          label="Screen time"
-          options={SCREEN_OPTIONS}
-          value={values.screen}
-          onChange={(screen) => setValues((v) => ({ ...v, screen }))}
-        />
-        <View style={styles.buttons}>
-          <Button
-            title={
-              checkin.saved
-                ? changed
-                  ? "Update check-in"
-                  : "Check-in saved"
-                : "Save check-in"
-            }
-            icon={checkin.saved && !changed ? "check" : undefined}
-            size="sm"
-            variant={checkin.saved && !changed ? "secondary" : "primary"}
-            onPress={save.execute}
-            loading={save.pending}
-            disabled={checkin.saved && !changed}
-          />
-        </View>
-      </View>
-    </Section>
-  );
-}
-
 function Nudges({ nudges, today }) {
   const action = useAsyncAction((run, chapter) => run(chapter));
   return (
@@ -461,7 +356,7 @@ function NudgeRow({ chapter, today, busy, onRevise, onSnooze }) {
         </Muted>
         <View style={styles.buttons}>
           <Button
-            title="Add 15 min today"
+            title="Add 10 min today"
             icon="plus"
             size="sm"
             variant="primary"
@@ -539,7 +434,6 @@ const styles = StyleSheet.create({
   legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   center: { alignItems: "center", marginTop: 14, gap: 6 },
   centerText: { textAlign: "center" },
-  padded: { padding: 16, gap: 10 },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   nudge: { flexDirection: "row", gap: 12, padding: 16 },
   nudgeDot: { paddingTop: 6 },

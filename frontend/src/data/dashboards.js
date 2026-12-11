@@ -45,12 +45,6 @@ import {
 const STREAK_LOOKBACK_DAYS = 180;
 const HEAVY_DAY_LOOKAHEAD = 7;
 const SLIPPED_LOOKBACK_DAYS = 7;
-const DEFAULT_CHECKIN = {
-  sleep: 8,
-  breaks: 3,
-  screen: "1 to 2 h",
-  saved: false,
-};
 const RECENT_MARKS_DAYS = 14;
 /** Local hours where the afternoon (after school) and evening routines begin. */
 const AFTERNOON_FROM_HOUR = 12;
@@ -266,7 +260,7 @@ export function progressDashboard() {
   };
 }
 
-/** Habits screen: streak, focus timer and history, routines, check-in, revision nudges. */
+/** Habits screen: streak, focus timer and history, routines, revision nudges. */
 export function habitsDashboard() {
   const data = read();
   const ctx = studentDay(data);
@@ -316,7 +310,6 @@ export function habitsDashboard() {
     focusTodayMins: sessions.reduce((sum, session) => sum + session.mins, 0),
     focusWeek,
     focusWeekMins: focusWeek.reduce((sum, day) => sum + day.mins, 0),
-    checkin: copy(log?.checkin ?? DEFAULT_CHECKIN),
     routine: routineSummary(
       data,
       profile,

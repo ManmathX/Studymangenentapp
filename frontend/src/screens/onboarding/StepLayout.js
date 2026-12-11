@@ -5,13 +5,20 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 const TOTAL_STEPS = 5;
 
-/** Shared frame for set-up steps: a progress bar, heading, lead text, body, and a pinned action area. */
-export function StepLayout({ step, title, lead, children, footer }) {
+/**
+ * Shared frame for set-up steps: a progress bar, heading, lead text, body, and a pinned action area.
+ * Pass `noHeader` on a screen shown without a navigation header, so its content starts below the
+ * status bar instead of under it.
+ */
+export function StepLayout({ step, title, lead, children, footer, noHeader = false }) {
   const { colors, layout } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={[styles.content, { maxWidth: layout.maxContentWidth }]} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[styles.content, { maxWidth: layout.maxContentWidth }, noHeader && { paddingTop: insets.top + 16 }]}
+        keyboardShouldPersistTaps="handled"
+      >
         {step ? (
           <View style={styles.progress} accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}>
             <Text style={[styles.stepLabel, { color: colors.tint }]}>

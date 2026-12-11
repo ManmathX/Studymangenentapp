@@ -445,7 +445,7 @@ export function onboard(body) {
     const dailyLimitMins = body.dailyLimitMins === undefined ? 180 : oneOf(body.dailyLimitMins, [120, 180, 240], 'dailyLimitMins');
     const homeworkMins = oneOf(body.homeworkMins ?? DEFAULT_HOMEWORK_MINS, HOMEWORK_SLOT_OPTIONS, 'homeworkMins');
 
-    const { today, start } = localToday();
+    const { today, start, now } = localToday();
     const known = new Set(chapters.map((chapter) => chapter.key));
     const taught = new Set(list(body.taughtChapterKeys ?? [], 'taughtChapterKeys', { max: 600 }));
     for (const key of taught) if (!known.has(key)) throw badRequest(`Unknown chapter ${key}`, 'UNKNOWN_CHAPTER');
@@ -491,7 +491,7 @@ export function onboard(body) {
       label ? datesheetPapers(draft, label, papers, timing) : papers.map((paper) => ({ id: newId(draft), type: 'unit', ...paper })),
     );
     // Each test fills the calendar with self study, homework and revision slots.
-    const planned = planPapers(draft, draft.exams, { profile, today, start });
+    const planned = planPapers(draft, draft.exams, { profile, today, start, now });
     return { added: planned.added, firstDate: planned.firstDate };
   });
   return { profile: getProfile(), planned: result.added, firstDate: result.firstDate };
@@ -553,9 +553,11 @@ export function seedDemo(name) {
       idByRef.set(ref, id);
       return { id, ...item };
     });
+    // The demo's week reads as planned ahead, so today's tasks keep their usual places.
     insertTasks(
       draft,
       demo.tasks.map(({ homeworkRef, ...task }) => ({ ...task, homeworkId: homeworkRef ? (idByRef.get(homeworkRef) ?? null) : null })),
+      { fromNow: false },
     );
     draft.focusSessions = demo.focus.map((session) => ({ id: newId(draft), ...session, createdAt: clock.now().toISOString() }));
     for (const date of demo.restDays) upsertLog(draft, date, { rest: true });

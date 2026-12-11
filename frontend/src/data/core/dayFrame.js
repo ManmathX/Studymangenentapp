@@ -12,8 +12,8 @@ import { EXAM_SERIES } from './types';
  *   - which fixed blocks the day has: sleep, exam paper, school, tuition, habits (at their set
  *     time, or placed in their part of the day), breakfast, lunch, dinner and the break after
  *     school, with clashes resolved by a strict precedence so blocks never overlap;
- *   - where flexible work may go (the time after school, plus the student's own study
- *     sessions), and how many minutes of it are really free.
+ *   - where flexible work may go (the time after school, the student's own study sessions, and
+ *     the morning before school when school starts late), and how many minutes of it are free.
  *
  * There is no daily study limit: a day can hold as much study as it has free time, up to the
  * student's sleep time. Fixed blocks are hard constraints and always win over study.
@@ -35,6 +35,10 @@ export const MAX_STUDY_SESSIONS = 2;
 export const EARLIEST_SESSION = WAKE_EARLIEST;
 /** Free stretches shorter than this are too short to study in. */
 export const MIN_GAP_MINS = 15;
+/** Time kept free before school to get ready and travel; nothing is planned in it. */
+export const GET_READY_MINS = 60;
+/** The morning before school is study time only when it has a free stretch at least this long. */
+export const MIN_MORNING_STUDY_MINS = 60;
 
 const HALF_DAY_MINS = 285;
 const MIN_MEAL_MINS = 10;
@@ -258,6 +262,21 @@ function union(ranges) {
   return merged;
 }
 
+/**
+ * The morning before school as study time, for school that starts late (in the afternoon, say):
+ * from waking up until GET_READY_MINS before school, when it has a free stretch of at least
+ * MIN_MORNING_STUDY_MINS after morning habits, breakfast and any tuition. Null on days without
+ * school, when the morning is too short (a usual 07:45 start), and when the student's own study
+ * sessions already use that morning: then those decide.
+ */
+function morningStudy(school, wake, blocks, ownSessions) {
+  if (!school) return null;
+  const range = { start: wake, end: school.start - GET_READY_MINS };
+  if (range.end <= range.start || ownSessions.some((session) => overlaps(session, range))) return null;
+  const longest = Math.max(0, ...subtract(range, blocks).map(length));
+  return longest >= MIN_MORNING_STUDY_MINS ? range : null;
+}
+
 /** Earliest start from `from` where `mins` fits between `busy` blocks before `until`, or null. */
 function earliestFree(busy, from, until, mins) {
   return subtract({ start: from, end: until }, busy).find((gap) => length(gap) >= mins)?.start ?? null;
@@ -427,13 +446,16 @@ export function dayFrame(profile, date, exams = []) {
   }
   blocks.sort(byStart);
 
-  // Flexible work goes after school (or from 09:00), and in the student's own study sessions.
+  // Flexible work goes after school (or from 09:00), in the student's own study sessions, and in
+  // a free morning before late school. Sessions and that morning are filled with study first.
   const ownSessions = (profile.studySessions ?? [])
     .map((session) => ({ start: Math.max(session.start, wake), end: Math.min(session.end, end) }))
     .filter((session) => session.end > session.start);
-  const zones = union([{ start: regularStart, end }, ...ownSessions]);
+  const morning = morningStudy(kind.school, wake, blocks, ownSessions);
+  const sessionRanges = union([...ownSessions, ...(morning ? [morning] : [])]);
+  const zones = union([{ start: regularStart, end }, ...sessionRanges]);
   const gaps = zones.flatMap((zone) => subtract(zone, blocks)).filter((gap) => length(gap) >= MIN_GAP_MINS);
-  const sessions = ownSessions.flatMap((session) => subtract(session, blocks)).filter((piece) => length(piece) >= MIN_GAP_MINS);
+  const sessions = sessionRanges.flatMap((session) => subtract(session, blocks)).filter((piece) => length(piece) >= MIN_GAP_MINS);
   const free = gaps.reduce((sum, gap) => sum + length(gap), 0);
 
   return {

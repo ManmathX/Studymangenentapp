@@ -34,14 +34,18 @@ describe('unit test slots', () => {
     const { blocks } = plan();
     const chapterRevisions = blocks.filter((block) => block.kind === 'revision' && block.chapterKey);
     for (const block of chapterRevisions) expect(block.date >= '2026-11-22').toBe(true);
-    const whole = blocks.find((block) => block.chapterKey === null);
-    expect(whole).toMatchObject({ kind: 'revision', date: '2026-11-27', title: 'Revision: all chapters for Unit test 3', mins: 30 });
+    // Three chapters: about 15 minutes each, as 10-minute sessions.
+    const whole = blocks.filter((block) => block.chapterKey === null);
+    expect(whole.length).toBeGreaterThanOrEqual(3);
+    whole.forEach((block, index) =>
+      expect(block).toMatchObject({ kind: 'revision', date: '2026-11-27', title: `Revision: all chapters for Unit test 3 (part ${index + 1})`, mins: 10 }),
+    );
   });
 
   it('plans less for chapters that are further along', () => {
     expect(examStepsFor(chapter('x', 'not')).map((step) => step.kind)).toEqual(['study', 'homework', 'revision']);
     expect(examStepsFor(chapter('x', 'revised')).map((step) => step.kind)).toEqual(['homework', 'revision']);
-    expect(examStepsFor(chapter('x', 'mastered'))).toEqual([{ kind: 'revision', mins: 15, title: 'Revision: quick recap' }]);
+    expect(examStepsFor(chapter('x', 'mastered'))).toEqual([{ kind: 'revision', mins: 10, title: 'Revision: quick recap' }]);
     expect(examStepsFor(chapter('x', 'not', 'english'))[1].title).toBe('Homework: textbook questions');
   });
 
@@ -107,6 +111,6 @@ describe('unit test slots', () => {
 
   it('summarises slots for the confirmation message', () => {
     const { blocks } = plan();
-    expect(summarizeSlots(blocks)).toEqual({ added: 6, firstDate: TODAY, counts: { study: 1, homework: 2, revision: 3 }, reason: null, unplaced: 0 });
+    expect(summarizeSlots(blocks)).toEqual({ added: 8, firstDate: TODAY, counts: { study: 1, homework: 2, revision: 5 }, reason: null, unplaced: 0 });
   });
 });

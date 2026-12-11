@@ -25,13 +25,29 @@ export function subjectName(profile, id) {
 
 /* ---------- The student's day ---------- */
 
+/** Today's date and the minute of the day now, rounded up to five so plans start on the clock face. */
+function timeNow() {
+  const local = localNow(clock.now(), clock.timeZone());
+  return { local, now: { date: local.date, minute: Math.ceil(local.minute / 5) * 5 } };
+}
+
 /**
- * Today and the first day new work may be planned on, on the device clock. From three hours
- * before the student's stop time (19:00 for the default 22:00), new work starts tomorrow.
+ * Today, the first day new work may be planned on (today until the student's sleep time, then
+ * tomorrow), and `now` (`{ date, minute }`) for planners: on today they only use the time ahead.
  */
 export function localToday(profile) {
-  const local = localNow(clock.now(), clock.timeZone());
-  return { today: local.date, start: startDay(local, profile) };
+  const { local, now } = timeNow();
+  return { today: local.date, start: startDay(local, profile), now };
+}
+
+/**
+ * A task put on today once the day has begun starts from now, not in time that has passed; on
+ * any other day it has no such limit. Call it when a task gets a new date.
+ */
+export function startFromNow(task, now = timeNow().now) {
+  if (task.date === now.date && !task.done) task.notBefore = { ...now };
+  else delete task.notBefore;
+  return task;
 }
 
 /** The profile plus today's date. Every planner screen needs setup to be finished first. */
@@ -82,7 +98,9 @@ export function requireTask(data, id) {
 }
 
 /** Adds tasks in order, filling defaults. Returns the stored tasks. */
-export function insertTasks(draft, tasks) {
+/** Adds tasks to the plan. Ones for today start from now (see startFromNow) unless `fromNow` is false. */
+export function insertTasks(draft, tasks, { fromNow = true } = {}) {
+  const { now } = timeNow();
   return tasks.map((task) => {
     const stored = {
       done: false,
@@ -94,6 +112,7 @@ export function insertTasks(draft, tasks) {
       id: newId(draft),
       order: nextSeq(draft),
     };
+    if (fromNow) startFromNow(stored, now);
     draft.tasks.push(stored);
     return stored;
   });
@@ -144,9 +163,8 @@ export function logFor(data, date) {
 
 /** Creates the day's log if needed and applies the patch (bag ticks are merged item by item). */
 export function upsertLog(draft, date, patch) {
-  const log = draft.dailyLogs[date] ?? { date, rest: false, checkin: null, routines: null, bag: {} };
+  const log = draft.dailyLogs[date] ?? { date, rest: false, routines: null, bag: {} };
   if (patch.rest !== undefined) log.rest = patch.rest;
-  if (patch.checkin) log.checkin = patch.checkin;
   if (patch.routines) log.routines = patch.routines;
   if (patch.ticks) log.ticks = { ...log.ticks, ...patch.ticks };
   if (patch.bag) log.bag = { ...log.bag, ...patch.bag };

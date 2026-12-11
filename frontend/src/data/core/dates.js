@@ -61,7 +61,7 @@ export function instantAt(key, minutes, timeZone) {
   return wall - zoneOffset(guess, timeZone);
 }
 
-/** The calendar date and hour at `now` in the given IANA time zone. */
+/** The calendar date, hour and minute of the day (minutes after midnight) at `now` in the given IANA time zone. */
 export function localNow(now, timeZone) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -69,8 +69,10 @@ export function localNow(now, timeZone) {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
+    minute: '2-digit',
     hourCycle: 'h23',
   }).formatToParts(now);
   const get = (type) => parts.find((part) => part.type === type)?.value ?? '00';
-  return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
+  const hour = Number(get('hour'));
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, hour, minute: hour * 60 + Number(get('minute')) };
 }

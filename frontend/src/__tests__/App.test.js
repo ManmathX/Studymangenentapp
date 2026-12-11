@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Share } from 'react-native';
 import axios from 'axios';
 import MockAdapter from 'axios-mock-adapter';
@@ -10,6 +10,7 @@ import { examsApi } from '../data/api';
 import { setClockForTests } from '../data/clock';
 import { persistNow, resetForTests } from '../data/db';
 import { CATALOG } from '../data/__tests__/helpers';
+import { profileActions } from '../services/actions';
 import { http } from '../services/api/client';
 import { useAuthStore } from '../store/authStore';
 import { useOnboardingStore } from '../store/onboardingStore';
@@ -100,6 +101,12 @@ async function setUp() {
   expect(await screen.findByTestId('today-screen')).toBeTruthy();
 }
 
+/** Loads the built-in demo student from the welcome screen (there is no button for it in the app). */
+async function loadDemo() {
+  await screen.findByTestId('onboarding-start');
+  await act(() => profileActions.loadDemo());
+}
+
 async function openProfile() {
   await fireEvent.press((await screen.findAllByLabelText(/^Profile/))[0]);
   return screen.findByTestId('profile-screen');
@@ -136,7 +143,8 @@ describe('the app, with the plan kept on the phone', () => {
     expect(await screen.findByText(/Hi Meera\./)).toBeTruthy();
     await setUp();
 
-    expect(await screen.findByText('No tests added yet')).toBeTruthy();
+    // With no tests yet, Today shows no Next test card (tests are added from Plan).
+    expect(screen.queryByText('NEXT TEST')).toBeNull();
     const saved = await savedPlanner(MEERA);
     expect(saved.profile).toMatchObject({ name: 'Meera', cls: 9, board: 'cbse', boardName: 'CBSE', level: '9', levelName: 'Class 9', syllabusYear: '2026-27' });
     expect(saved.chapters.length).toBe(CATALOG.reduce((sum, subject) => sum + subject.chapters.length, 0));
@@ -200,7 +208,9 @@ describe('the app, with the plan kept on the phone', () => {
     await signIn(MEERA);
     await setUp();
 
-    await fireEvent.press(await screen.findByText('Add your datesheet'));
+    await press('tab-Plan');
+    await press(await screen.findByTestId('add-exam').then(() => 'add-exam'));
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'Unit test' }));
     expect(await screen.findByTestId('builder-paper-maths')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('datesheet-name'), 'UT 1');
     for (const subject of ['Science', 'Social Science', 'English', 'Hindi']) await fireEvent(screen.getByLabelText(`${subject} paper`), 'valueChange', false);
@@ -218,7 +228,7 @@ describe('the app, with the plan kept on the phone', () => {
     serverFor(MEERA);
     await render(<App />);
     await signIn(MEERA);
-    await press(await screen.findByTestId('onboarding-demo').then(() => 'onboarding-demo'));
+    await loadDemo();
 
     expect(await screen.findByTestId('today-screen')).toBeTruthy();
     expect(await screen.findByText(/-day streak\./)).toBeTruthy();
@@ -250,11 +260,32 @@ describe('the app, with the plan kept on the phone', () => {
     expect((await savedPlanner(MEERA)).profile).toBeNull();
   });
 
+  it('shows homework with a summary card and finished homework folded under Done', async () => {
+    serverFor(MEERA);
+    await render(<App />);
+    await signIn(MEERA);
+    await loadDemo();
+    await screen.findByTestId('today-screen');
+    await press('tab-Plan');
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Homework' }));
+
+    expect(await screen.findByTestId('homework-summary')).toBeTruthy();
+    expect(screen.getByText('to do')).toBeTruthy();
+    expect(screen.getByText(/of \d+ done/)).toBeTruthy();
+    expect(screen.queryByText(/^Bag for/)).toBeNull();
+    // Finished homework stays hidden until Done is opened.
+    expect(screen.queryByText('Exercise 7.1, all questions')).toBeNull();
+    await press(await screen.findByTestId('homework-done-toggle').then(() => 'homework-done-toggle'));
+    expect(await screen.findByText('Exercise 7.1, all questions')).toBeTruthy();
+    await press('homework-done-toggle');
+    expect(screen.queryByText('Exercise 7.1, all questions')).toBeNull();
+  });
+
   it('runs the focus timer and customises the routine on Focus & habits', async () => {
     serverFor(MEERA);
     await render(<App />);
     await signIn(MEERA);
-    await press(await screen.findByTestId('onboarding-demo').then(() => 'onboarding-demo'));
+    await loadDemo();
     await screen.findByTestId('today-screen');
     await press('tab-Habits');
     await screen.findByTestId('habits-screen');
@@ -336,7 +367,7 @@ describe('the app, with the plan kept on the phone', () => {
     expect(JSON.parse(google.data)).toEqual({ idToken: 'google-id-token-from-the-account-picker' });
 
     // A Google account has no password, so Settings offers no "Change password".
-    await press(await screen.findByTestId('onboarding-demo').then(() => 'onboarding-demo'));
+    await loadDemo();
     await openProfile();
     expect(screen.queryByTestId('open-change-password')).toBeNull();
   });
@@ -517,7 +548,7 @@ describe('the app, with the plan kept on the phone', () => {
     serverFor(MEERA);
     const first = await render(<App />);
     await signIn(MEERA);
-    await press(await screen.findByTestId('onboarding-demo').then(() => 'onboarding-demo'));
+    await loadDemo();
     await screen.findByTestId('today-screen');
     await persistNow();
     await first.unmount();
@@ -535,7 +566,7 @@ describe('the app, with the plan kept on the phone', () => {
     serverFor(MEERA);
     await render(<App />);
     await signIn(MEERA);
-    await press(await screen.findByTestId('onboarding-demo').then(() => 'onboarding-demo'));
+    await loadDemo();
     await screen.findByTestId('today-screen');
     await openProfile();
     await fireEvent.press(screen.getByText('Sign out'));

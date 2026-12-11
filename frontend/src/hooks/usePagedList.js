@@ -3,7 +3,8 @@ import { toApiError } from '../services/api/ApiError';
 import { useResourceStore } from '../store/resourceStore';
 
 /**
- * Infinite list over a paginated endpoint. `loadPage(page)` resolves to { data, meta }.
+ * Infinite list over a paginated endpoint. `loadPage(page)` resolves to { data, meta }; `total` is
+ * `meta.total` from the latest page (null until one arrives, or if the endpoint doesn't send it).
  * Reloads from page 1 whenever cached data is invalidated by a change elsewhere,
  * keeping the current rows on screen until the fresh page arrives.
  */
@@ -11,6 +12,7 @@ export function usePagedList(loadPage) {
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(0);
   const [hasNext, setHasNext] = useState(true);
+  const [total, setTotal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const epoch = useResourceStore((state) => state.epoch);
@@ -25,6 +27,7 @@ export function usePagedList(loadPage) {
       setItems((current) => (nextPage === 1 ? outcome.data : [...current, ...outcome.data]));
       setPage(nextPage);
       setHasNext(Boolean(outcome.meta?.hasNext));
+      setTotal(outcome.meta?.total ?? null);
       setError(null);
     }
     setLoading(false);
@@ -64,5 +67,5 @@ export function usePagedList(loadPage) {
     fetchPage(page + 1);
   }, [fetchPage, page]);
 
-  return { items, loading, error, hasNext, loadMore, reload, retry };
+  return { items, total, loading, error, hasNext, loadMore, reload, retry };
 }

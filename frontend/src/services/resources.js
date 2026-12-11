@@ -1,4 +1,4 @@
-import { chaptersApi, dashboardApi, examsApi, habitsApi, homeworkApi, planApi, profileApi } from '../data/api';
+import { chaptersApi, dashboardApi, examsApi, homeworkApi, planApi, profileApi } from '../data/api';
 import { setKnownSubjects } from '../store/subjectStore';
 import { syllabusApi } from './api/endpoints';
 
@@ -22,7 +22,6 @@ export const resources = {
   exams: { key: 'exams', load: examsApi.upcoming },
   homeworkSummary: { key: 'homeworkSummary', load: homeworkApi.summary },
   homeworkOpen: { key: 'homeworkOpen', load: () => homeworkApi.page('open', 1, 100).then((page) => page.data) },
-  bag: { key: 'bag', load: () => habitsApi.bag() },
   allChapters: { key: 'chapters:all', load: () => chaptersApi.list() },
   chapters: (subject) => ({ key: `chapters:${subject}`, load: () => chaptersApi.list(subject) }),
   proposal: (chapterKey) => ({ key: `proposal:${chapterKey}`, load: () => chaptersApi.proposal(chapterKey) }),
